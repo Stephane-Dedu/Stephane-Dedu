@@ -5,8 +5,8 @@
 
 Edit CONTENT below, run the command, commit README.md and assets/.
 
-The intro is a neofetch run in a terminal window: ASCII art of a cat (drawn and
-converted by scripts/ascii_art.py, stored in scripts/ascii-art.json) next to the profile.
+The intro is a neofetch run in a terminal window: a line-art ASCII cat, drawn by hand in
+scripts/cat.txt, next to the profile.
 Fonts and colors are the ones of sdedu.cloud. The format follows GitSkins (https://github.com/Furina-he/gitskins):
 an 846px canvas and a light and a dark file per image, swapped by <picture>.
 
@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FONTS = ROOT / "scripts" / "fonts"
 OUT = ROOT / "assets"
 ICONS = json.loads((ROOT / "scripts" / "cert-icons.json").read_text(encoding="utf-8"))
-ART = json.loads((ROOT / "scripts" / "ascii-art.json").read_text(encoding="utf-8"))
+CAT = (ROOT / "scripts" / "cat.txt").read_text(encoding="utf-8").rstrip("\n").split("\n")
 W = 846
 
 # --------------------------------------------------------------------------- content
@@ -277,7 +277,7 @@ def window(svg: Svg, t: dict) -> None:
     svg.add(f'<rect x=".5" y=".5" width="{f(svg.w - 1)}" height="{f(svg.h - 1)}" rx="{R}" fill="none" stroke="{t["term"]}"/>')
 
 
-def neofetch(t: dict, mode: str) -> Svg:
+def neofetch(t: dict) -> Svg:
     c = CONTENT
     size, lh = 11.5, 16.5  # info text
     adv = MONO.width("M", size)
@@ -297,8 +297,8 @@ def neofetch(t: dict, mode: str) -> Svg:
     info += [("gap",), ("blocks",)]
     info_w = max(len("".join(s for s, *_ in item[1])) for item in info if item[0] == "kv") * adv
     gap = 30
-    art = ART[mode]
-    cols = ART["cols"]
+    art = CAT
+    cols = max(len(row) for row in art)
     info_h = len(info) * lh
     room = W - 2 * PAD - gap - info_w
     art_adv = min(room / cols, (info_h + 24) / (len(art) * 1.05 / 0.6))
@@ -489,7 +489,7 @@ def main() -> None:
     OUT.mkdir(exist_ok=True)
     files: dict[str, Svg] = {}
     for mode, t in THEMES.items():
-        files[f"neofetch-{mode}"] = neofetch(t, mode)
+        files[f"neofetch-{mode}"] = neofetch(t)
         for bid, lab, _, kind, primary in CONTENT["links"]:
             files[f"btn-{bid}-{mode}"] = button(t, lab, kind, primary)
         for i, cdata in enumerate(CONTENT["certs"]):
