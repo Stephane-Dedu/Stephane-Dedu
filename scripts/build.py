@@ -5,15 +5,10 @@
 
 Edit CONTENT below, run the command, commit README.md and assets/.
 
-The intro is a neofetch run in a terminal window: ASCII art of the avatar (made by
-scripts/avatar_art.py, stored in scripts/avatar-art.json) next to the profile, then an
-`ls ~/projects` window with one clickable row per repository. Fonts and colors are the
-ones of sdedu.cloud. The format follows GitSkins (https://github.com/Furina-he/gitskins):
+The intro is a neofetch run in a terminal window: ASCII art of a cat (drawn and
+converted by scripts/ascii_art.py, stored in scripts/ascii-art.json) next to the profile.
+Fonts and colors are the ones of sdedu.cloud. The format follows GitSkins (https://github.com/Furina-he/gitskins):
 an 846px canvas and a light and a dark file per image, swapped by <picture>.
-
-Images that must touch (the rows of a window, a title over its cards) share one <p> with
-no whitespace between them and carry align="top", which removes the gap a browser leaves
-under inline images.
 
 Fonts (all SIL OFL, scripts/fonts): Eczar, JetBrains Mono, M PLUS Rounded 1c. Each
 SVG embeds a subset, because GitHub shows SVGs through <img>, which cannot load
@@ -39,9 +34,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FONTS = ROOT / "scripts" / "fonts"
 OUT = ROOT / "assets"
 ICONS = json.loads((ROOT / "scripts" / "cert-icons.json").read_text(encoding="utf-8"))
-ART = json.loads((ROOT / "scripts" / "avatar-art.json").read_text(encoding="utf-8"))
+ART = json.loads((ROOT / "scripts" / "ascii-art.json").read_text(encoding="utf-8"))
 W = 846
-GH = "https://github.com/Stephane-Dedu"
 
 # --------------------------------------------------------------------------- content
 
@@ -81,15 +75,6 @@ CONTENT = {
          "https://www.credly.com/badges/99d7c8f1-d7e1-4326-abe1-4d5f0916b8a5"),
     ],
     "certs_next": "DOP-C02 · NCA-AIIO",
-    "repos": [  # name, language, description
-        ("vLLM-inference-EKS", "HCL", "LLM serving on GPU Kubernetes: SLOs, chaos tests"),
-        ("tenkaichi-3-in-web-browser-infra", "HCL", "Infra of a real-time fighting game on GCP"),
-        ("supply_chain_security", "fork", "SBOMs (SPDX) and image scans in GitHub Actions"),
-        ("portfolio-v2", "TypeScript", "sdedu.cloud: Astro on S3 and CloudFront"),
-        ("vincitasks", "Python", "Task API, the CI/CD thread of my DevOps master's"),
-        ("capri", "JavaScript", "A Claude Code agent"),
-        ("Darkest2in1", "C#", "Darkest Dungeon 2 with Darkest Dungeon 1 gameplay"),
-    ],
     "experience": [
         {"dates": "Sep 2026 - now", "role": "SRE at Welcome to the Jungle", "metrics": []},
         {
@@ -101,41 +86,7 @@ CONTENT = {
             ],
         },
     ],
-    "projects": [
-        {
-            "id": "vllm",
-            "status": ("in progress", "wip"),
-            "scope": "lab",
-            "year": "2026",
-            "title": "vLLM on EKS",
-            "summary": "Running an LLM on an AWS GPU cluster as cleanly and reliably as I can, on a side-project budget.",
-            "facts": [
-                "~$10/month with tear-down, not ~$700 on-demand",
-                "9 ADRs: every choice and what it costs",
-                "EKS in Terraform, platform in GitOps with Argo CD",
-            ],
-            "url": "https://sdedu.cloud/projects/vllm-eks",
-        },
-        {
-            "id": "fissure",
-            "status": ("live", "ok"),
-            "scope": "production",
-            "year": "2026",
-            "title": "Fissure",
-            "summary": "My mobile app's backend, moved off a public EC2 instance to ECS Fargate and Multi-AZ RDS in private subnets.",
-            "facts": [
-                "Compute from ~$30/month fixed to ~$8-15/month",
-                "Rollbacks in minutes instead of a manual SSH session",
-                "All of it in Terraform",
-            ],
-            "url": "https://sdedu.cloud/projects/fissure",
-        },
-    ],
 }
-
-# GitHub's own language colors
-LANG = {"HCL": "#844FBA", "TypeScript": "#3178C6", "Python": "#3572A5", "JavaScript": "#F1E05A",
-        "C#": "#178600", "C++": "#F34B7D"}
 
 # --------------------------------------------------------------------------- themes
 # Dark: the site's tokens. Light: its blog's light theme. Windows have no fill, so they
@@ -214,13 +165,10 @@ def _mono(w, cls):
 
 
 DISPLAY = _serif(700, "d")  # titles
-READ = _serif(400, "r")  # running text
 MONO, MONOM, MONOB = _mono(400, "m"), _mono(500, "mm"), _mono(700, "mb")
 ROUND = Face("m-plus-rounded-1c-latin-400-normal.woff2", 400, "SD Rounded", "o",
              f"font-family:'SD Rounded',{ROUND_STACK};font-weight:400", ["kern"])
-ROUNDM = Face("m-plus-rounded-1c-latin-500-normal.woff2", 500, "SD Rounded", "om",
-              f"font-family:'SD Rounded',{ROUND_STACK};font-weight:500", ["kern"])
-FACES = (DISPLAY, READ, MONO, MONOM, MONOB, ROUND, ROUNDM)
+FACES = (DISPLAY, MONO, MONOM, MONOB, ROUND)
 
 # --------------------------------------------------------------------------- svg helpers
 
@@ -239,7 +187,6 @@ class Svg:
         self.body: list[str] = []
         self.css: list[str] = []
         self.used: dict[Face, set[str]] = defaultdict(set)
-        self.canvas: tuple[float, float] | None = None  # (canvas width, x offset) for a tile in a row
 
     def add(self, *parts: str) -> None:
         self.body.extend(parts)
@@ -276,35 +223,9 @@ class Svg:
         motion = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
         style = f"<style>{fonts}{classes}{''.join(self.css)}{motion}</style>"
         w, body = self.w, "".join(self.body)
-        if self.canvas:
-            w, dx = self.canvas
-            body = f'<g transform="translate({f(dx)} 0)">{body}</g>'
         return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{f(w)}" height="{f(self.h)}" '
                 f'viewBox="0 0 {f(w)} {f(self.h)}" role="img" aria-label="{esc(self.label)}">'
                 f"<title>{esc(self.label)}</title>{style}{body}</svg>")
-
-
-def slot(i: int, n: int, gap: float) -> tuple[float, float, float]:
-    """Canvas width, x offset and tile width so that n images at 100/n % each, with no
-    whitespace between them, fill the 846px row with equal gaps and flush outer edges."""
-    tile = (W - (n - 1) * gap) / n
-    return W / n, i * (tile + gap - W / n), tile
-
-
-def wrap(text: str, face: Face, size: float, maxw: float) -> list[str]:
-    lines, cur = [], ""
-    for word in text.split():
-        trial = f"{cur} {word}" if cur else word
-        if face.width(trial, size) <= maxw:
-            cur = trial
-        else:
-            if not cur:
-                sys.exit(f"word too long for {maxw}px: {word!r}")
-            lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
-    return lines
 
 
 def arrow(kind: str, x, y, color, s=6.5, sw=1.3) -> str:
@@ -352,25 +273,8 @@ def prompt(t: dict, cmd: str) -> list:
             ("$ ", MONO, t["fg"]), (cmd, MONO, t["fg"])]
 
 
-def window(svg: Svg, t: dict, top: bool, bottom: bool) -> None:
-    """Outline of a terminal window, or of a slice of one: open where top/bottom is False.
-    Open ends run 1px past the canvas so stacked slices join without a break."""
-    w, h, r = svg.w, svg.h, R
-    x0, x1 = 0.5, w - 0.5
-    if top and bottom:
-        svg.add(f'<rect x=".5" y=".5" width="{f(w - 1)}" height="{f(h - 1)}" rx="{r}" fill="none" stroke="{t["term"]}"/>')
-        return
-    if top:
-        y0, y1 = 0.5, h + 1
-        d = (f"M{f(x0)} {f(y1)} V{f(y0 + r)} A{r} {r} 0 0 1 {f(x0 + r)} {f(y0)} "
-             f"H{f(x1 - r)} A{r} {r} 0 0 1 {f(x1)} {f(y0 + r)} V{f(y1)}")
-    elif bottom:
-        y0, y1 = -1, h - 0.5
-        d = (f"M{f(x0)} {f(y0)} V{f(y1 - r)} A{r} {r} 0 0 0 {f(x0 + r)} {f(y1)} "
-             f"H{f(x1 - r)} A{r} {r} 0 0 0 {f(x1)} {f(y1 - r)} V{f(y0)}")
-    else:
-        d = f"M{f(x0)} -1 V{f(h + 1)} M{f(x1)} -1 V{f(h + 1)}"
-    svg.add(f'<path d="{d}" fill="none" stroke="{t["term"]}"/>')
+def window(svg: Svg, t: dict) -> None:
+    svg.add(f'<rect x=".5" y=".5" width="{f(svg.w - 1)}" height="{f(svg.h - 1)}" rx="{R}" fill="none" stroke="{t["term"]}"/>')
 
 
 def neofetch(t: dict, mode: str) -> Svg:
@@ -395,24 +299,26 @@ def neofetch(t: dict, mode: str) -> Svg:
     gap = 30
     art = ART[mode]
     cols = ART["cols"]
-    art_adv = (W - 2 * PAD - gap - info_w) / cols
+    info_h = len(info) * lh
+    room = W - 2 * PAD - gap - info_w
+    art_adv = min(room / cols, (info_h + 24) / (len(art) * 1.05 / 0.6))
     art_size = art_adv / 0.6
     art_lh = art_size * 1.05
     assert art_size >= 7, art_size
-    info_h = len(info) * lh
     art_h = len(art) * art_lh
+    art_x = PAD + (room - cols * art_adv) / 2
     top = 62
     block = max(info_h, art_h)
     y_after = top + block + 26
     h = y_after + 3 * 20 + 22
     label = (f"neofetch. {c['name']}. " + ". ".join(f"{k}: {v}" for k, v in c["info"]) + ". Certifications: "
              + ", ".join(name for _, _, name, *_ in c["certs"]) + f". Next: {c['certs_next']}. "
-             + ". ".join(f"{k}: {v}" for k, v in c["stack"]) + f". {c['about']}")
+             + ". ".join(f"{k}: {v}" for k, v in c["stack"]) + f". {c['about']} ASCII art of a cat.")
     svg = Svg(W, h, label)
-    window(svg, t, True, True)
+    window(svg, t)
     svg.runs(PAD, 36, prompt(t, "neofetch"), 12.5)
 
-    # avatar art, centered against the info column
+    # the cat, centered against the info column
     ay = top + (block - art_h) / 2 + art_size * 0.8
     for r, row in enumerate(art):
         col = 0
@@ -423,7 +329,7 @@ def neofetch(t: dict, mode: str) -> Svg:
             end = col
             while end < len(row) and row[end] != " ":
                 end += 1
-            svg.text(PAD + col * art_adv, ay + r * art_lh, row[col:end], MONOM, art_size, t["art"])
+            svg.text(art_x + col * art_adv, ay + r * art_lh, row[col:end], MONOM, art_size, t["art"])
             col = end
 
     ix = W - PAD - info_w
@@ -460,54 +366,6 @@ def neofetch(t: dict, mode: str) -> Svg:
     return svg
 
 
-def ls_head(t: dict) -> Svg:
-    n = len(CONTENT["repos"])
-    svg = Svg(W, 70, f"ls -l ~/projects: {n} repositories")
-    window(svg, t, True, False)
-    for j, col in enumerate(("#FF5F57", "#FEBC2E", "#28C840")):
-        svg.add(f'<circle cx="{f(PAD + j * 18)}" cy="19" r="5" fill="{col}"/>')
-    svg.text(W / 2, 23, "~/projects", MONO, 11.5, t["faint"], anchor="middle")
-    hline(svg, 1, W - 1, 37, t["term"])
-    svg.runs(PAD, 62, prompt(t, "ls -l ~/projects"), 12.5)
-    return svg
-
-
-NAME_COL = 33  # characters
-
-
-def ls_row(t: dict, i: int) -> Svg:
-    name, lang, desc = CONTENT["repos"][i]
-    h = 34
-    svg = Svg(W, h, f"{name}/, {lang}: {desc}")
-    window(svg, t, False, False)
-    if i:
-        hline(svg, PAD, W - PAD, 0, t["line"])
-    y = h / 2 + 4.5
-    size = 12
-    adv = MONO.width("M", size)
-    x = PAD + svg.text(PAD, y, "drwx", MONO, size, t["faint"]) + 2 * adv
-    svg.add(f'<circle cx="{f(x + 4)}" cy="{f(y - 4)}" r="4.5" fill="{LANG.get(lang, t["faint"])}"/>')
-    x += 16
-    nw = svg.runs(x, y, [(name, MONOB, t["accent"]), ("/", MONO, t["faint"])], size) - x
-    assert len(name) + 1 <= NAME_COL, name
-    dx = x + NAME_COL * adv + 2 * adv
-    lw = svg.text(W - PAD, y, lang, MONO, 11, t["faint"], anchor="end")
-    dw = svg.text(dx, y, desc, MONO, 11.5, t["muted"])
-    assert dx + dw < W - PAD - lw - 14, (name, desc, dx + dw)
-    assert nw < NAME_COL * adv + adv
-    return svg
-
-
-def ls_foot(t: dict) -> Svg:
-    h = 40
-    svg = Svg(W, h, "See all repositories")
-    window(svg, t, False, True)
-    hline(svg, PAD, W - PAD, 0, t["line"])
-    end = svg.text(PAD, 24, "see all repositories", MONOM, 11.5, t["muted"])
-    svg.add(arrow("ne", PAD + end + 6, 20, t["muted"], s=6, sw=1.2))
-    return svg
-
-
 # --------------------------------------------------------------------------- buttons and badges
 
 
@@ -539,13 +397,11 @@ def badge(t: dict, i: int) -> Svg:
     return svg
 
 
-# --------------------------------------------------------------------------- experience and projects
+# --------------------------------------------------------------------------- experience
 
 
-def heading(svg: Svg, t: dict, title: str, note: str = "") -> None:
+def heading(svg: Svg, t: dict, title: str) -> None:
     svg.text(0, 27, title, DISPLAY, 23, t["fg"], ls=-0.4)
-    if note:
-        svg.text(W, 27, note, MONO, 11, t["muted"], anchor="end")
     hline(svg, 0, W, 39, t["line"])
 
 
@@ -577,63 +433,12 @@ def experience(t: dict) -> Svg:
     return svg
 
 
-def projects_head(t: dict) -> Svg:
-    svg = Svg(W, 44, "Featured projects. Case studies on sdedu.cloud.")
-    heading(svg, t, "Featured projects", "case studies on sdedu.cloud")
-    return svg
-
-
-def project_layout(p: dict, w: float) -> dict:
-    summary = wrap(p["summary"], READ, 14.5, w)
-    facts = [wrap(fact, ROUNDM, 13, w - 22) for fact in p["facts"]]
-    y = 72 + len(summary) * 20 + 4
-    fact_pos = []
-    for lines in facts:
-        fact_pos.append(y)
-        y += len(lines) * 18 + 3
-    return dict(summary=summary, facts=facts, fact_pos=fact_pos, y_link=y + 20)
-
-
-def project(t: dict, i: int) -> Svg:
-    projects = CONTENT["projects"]
-    n = len(projects)
-    p = projects[i]
-    cw, dx, w = slot(i, n, 28)
-    lay = project_layout(p, w)
-    h = max(project_layout(q, w)["y_link"] for q in projects) + 12  # same height for the whole row
-    label = (f"{i + 1:02d} / {n:02d}, {p['status'][0]}, {p['scope']}, {p['year']}. {p['title']}. {p['summary']} "
-             + " ".join(f"{fc}." for fc in p["facts"]) + " Read the case study.")
-    svg = Svg(w, h, label)
-    svg.canvas = (cw, dx)
-    y = 26
-    x = svg.text(0, y, f"{i + 1:02d} / {n:02d}", MONO, 11, t["fg"]) + 14
-    status, tone = p["status"]
-    svg.add(f'<circle cx="{f(x + 3)}" cy="{f(y - 4)}" r="3" fill="{t[tone]}"/>')
-    x += 11
-    x += svg.text(x, y, status, MONO, 11, t["muted"]) + 14
-    x += svg.text(x, y, p["scope"], MONO, 11, t["muted"]) + 14
-    svg.text(x, y, p["year"], MONO, 11, t["muted"])
-    svg.text(-1, 54, p["title"], DISPLAY, 22, t["fg"], ls=-0.4)
-    for li, line in enumerate(lay["summary"]):
-        svg.text(0, 76 + li * 20, line, READ, 14.5, t["muted"])
-    for lines, fy in zip(lay["facts"], lay["fact_pos"]):
-        fy += 14
-        svg.add(f'<path d="M0 {f(fy - 4.5)} h10" stroke="{t["accent"]}"/>')
-        for li, line in enumerate(lines):
-            svg.text(22, fy + li * 18, line, ROUNDM, 13, t["fg"])
-    y_link = h - 12
-    lw = svg.text(0, y_link, "read the case study", MONOM, 11.5, t["fg"])
-    svg.add(arrow("right", lw + 8, y_link - 4.5, t["fg"], s=7, sw=1.4))
-    return svg
-
-
 # --------------------------------------------------------------------------- README
 
 
-def pic(name: str, alt: str, size: str, url: str | None = None, top: bool = False) -> str:
-    align = ' align="top"' if top else ""
+def pic(name: str, alt: str, size: str, url: str | None = None) -> str:
     img = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="./assets/{name}-dark.svg">'
-           f'<img src="./assets/{name}-light.svg" alt="{esc(alt)}" {size}{align}></picture>')
+           f'<img src="./assets/{name}-light.svg" alt="{esc(alt)}" {size}></picture>')
     return f'<a href="{url}">{img}</a>' if url else img
 
 
@@ -641,10 +446,6 @@ def readme(light: dict[str, Svg]) -> str:
     c = CONTENT
     alt = lambda name: light[name].label  # noqa: E731
     full, btn = 'width="100%"', 'height="32"'
-    repo_rows = "".join(pic(f"repo-{k}", alt(f"repo-{k}"), full, f"{GH}/{name}", top=True)
-                        for k, (name, *_) in enumerate(c["repos"]))
-    projects = "".join(pic(f"project-{p['id']}", alt(f"project-{p['id']}"), f'width="{100 // len(c["projects"])}%"',
-                           p["url"], top=True) for p in c["projects"])
     out = [
         "<!-- Generated by scripts/build.py from its CONTENT block: edit it there, then rebuild. -->",
         "<!-- Fonts and colors: sdedu.cloud. Format: GitSkins (https://github.com/Furina-he/gitskins). -->",
@@ -656,12 +457,7 @@ def readme(light: dict[str, Svg]) -> str:
         *[f"  {pic(f'cert-{cid}', alt(f'cert-{cid}'), btn, url)}" for cid, *_, url in c["certs"]],
         "</p>",
         "",
-        f"<p>{pic('ls-head', alt('ls-head'), full, top=True)}{repo_rows}"
-        f"{pic('ls-foot', alt('ls-foot'), full, f'{GH}?tab=repositories', top=True)}</p>",
-        "",
         f"<p>{pic('experience', alt('experience'), full)}</p>",
-        "",
-        f"<p>{pic('projects-head', alt('projects-head'), full, top=True)}{projects}</p>",
         "",
         "<details>",
         "<summary>Plain-text version</summary>",
@@ -677,18 +473,11 @@ def readme(light: dict[str, Svg]) -> str:
         "",
         "**Stack.** " + " ".join(f"{k}: {v.replace(' · ', ', ')}." for k, v in c["stack"]),
         "",
-        "**Repositories**",
-        "",
-        *[f"- [{name}]({GH}/{name}): {desc}" for name, _, desc in c["repos"]],
-        "",
         "**Experience**",
         "",
     ]
     for e in c["experience"]:
         out.append(f"- {e['role']}, {e['dates']}" + (": " + "; ".join(f"{v} {lab}" for v, lab in e["metrics"]) if e["metrics"] else ""))
-    out += ["", "**Featured projects**", ""]
-    for p in c["projects"]:
-        out.append(f"- [{p['title']}]({p['url']}): {p['summary']} " + " ".join(f"{fc}." for fc in p["facts"]))
     out += ["", " · ".join(f"[{lab}]({url})" for _, lab, url, *_ in c["links"]), "", "</details>", ""]
     return "\n".join(out)
 
@@ -705,14 +494,7 @@ def main() -> None:
             files[f"btn-{bid}-{mode}"] = button(t, lab, kind, primary)
         for i, cdata in enumerate(CONTENT["certs"]):
             files[f"cert-{cdata[0]}-{mode}"] = badge(t, i)
-        files[f"ls-head-{mode}"] = ls_head(t)
-        for i in range(len(CONTENT["repos"])):
-            files[f"repo-{i}-{mode}"] = ls_row(t, i)
-        files[f"ls-foot-{mode}"] = ls_foot(t)
         files[f"experience-{mode}"] = experience(t)
-        files[f"projects-head-{mode}"] = projects_head(t)
-        for i, p in enumerate(CONTENT["projects"]):
-            files[f"project-{p['id']}-{mode}"] = project(t, i)
     rendered = {}
     for name, svg in files.items():
         data = svg.render()
