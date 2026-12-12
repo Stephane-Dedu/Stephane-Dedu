@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""Build the light and dark SVGs used by README.md.
+"""Build the light and dark SVGs of the profile README, and the README itself.
 
     uv run --no-project --with fonttools --with brotli python scripts/build.py
 
-Edit CONTENT below, run the command, commit assets/. Each SVG embeds a subset of
-Eczar and JetBrains Mono (both SIL OFL, see scripts/fonts/), because an SVG shown
-through <img> on GitHub cannot load web fonts. The layout follows the GitSkins
-conventions (https://github.com/Furina-he/gitskins): an 846px canvas, paired
-light/dark files for <picture>, chamfered link buttons, section strips and a card
-grid. Colors and fonts are the ones of sdedu.cloud.
+Edit CONTENT below, run the command, commit README.md and assets/.
+
+The look follows sdedu.cloud (see the sdedu-3d skill): one color for the void, cool
+blue-white light, color only where it carries data (certification brands, status
+dots), text on the page rather than in panels, hairline rows. The hero and the
+project sculptures are 2D ports of the site's particle shapes (cloud, GPU, fissure).
+The format follows GitSkins (https://github.com/Furina-he/gitskins): an 846px
+canvas and a light and a dark file per image, swapped by <picture>.
+
+Fonts (all SIL OFL, scripts/fonts): Eczar, JetBrains Mono, M PLUS Rounded 1c. Each
+SVG embeds a subset, because GitHub shows SVGs through <img>, which cannot load
+web fonts. Certification marks (scripts/cert-icons.json): AWS from Font Awesome
+Free (CC BY 4.0), Terraform and Kubernetes from Simple Icons (CC0).
 """
 from __future__ import annotations
 
 import base64
 import io
+import json
 import math
-import random
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -28,137 +35,130 @@ from fontTools.varLib import instancer
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = ROOT / "scripts" / "fonts"
 OUT = ROOT / "assets"
+ICONS = json.loads((ROOT / "scripts" / "cert-icons.json").read_text(encoding="utf-8"))
 W = 846
+TAU = math.tau
 
 # --------------------------------------------------------------------------- content
 
 CONTENT = {
     "name": "Stéphane Dedu",
-    "kicker": ("SITE RELIABILITY ENGINEER", "PLATFORM TEAM"),
-    "pitch": "Kubernetes on AWS, supply chain security and FinOps.",
-    "stackline": "EKS · Terraform · Argo CD · Karpenter · Prometheus",
-    "whoami": "came to infra from the application side",
-    "facts": [  # label, value, detail
-        ("ROLE", "SRE apprentice", "Welcome to the Jungle"),
-        ("CERTIFIED", "CKS · CKA", "AWS SAA · Terraform"),
-        ("STUDYING", "Cloud Engineering", "Master's, 2026-2028"),
-        ("BASED IN", "Paris", "FR · EN · ES · RO · JA"),
+    "role": "SRE / Cloud Engineer · Welcome to the Jungle",
+    "certline": "CKA / CKS / AWS SAA / TFA",
+    # (text, emphasized)
+    "pitch": [("I came to infra from the application side. Today I work on ", False),
+              ("Kubernetes on AWS, supply chain security and FinOps", True), (".", False)],
+    "links": [  # id, label, url, arrow, primary
+        ("cv", "CV", "https://cv.sdedu.cloud/public/en.pdf", "down", True),
+        ("linkedin", "LinkedIn", "https://www.linkedin.com/in/st%C3%A9phane-dedu-14579a266/", "ne", False),
+        ("site", "sdedu.cloud", "https://sdedu.cloud", "ne", False),
+        ("blog", "blog", "https://sdedu.cloud/blog", "ne", False),
     ],
-    "links": [  # id, label, url
-        ("site", "sdedu.cloud", "https://sdedu.cloud"),
-        ("blog", "blog", "https://sdedu.cloud/blog"),
-        ("cv", "CV (PDF)", "https://cv.sdedu.cloud/public/en.pdf"),
-        ("linkedin", "LinkedIn", "https://www.linkedin.com/in/st%C3%A9phane-dedu-14579a266/"),
+    "certs": [  # id, code, name, issuer, issued, icon, verify
+        ("cks", "CKS", "Certified Kubernetes Security Specialist", "CNCF", "Jul 2026", "kubernetes",
+         "https://www.credly.com/badges/ed54f617-6eb1-499a-8fcc-968e5a9b1686"),
+        ("cka", "CKA", "Certified Kubernetes Administrator", "Linux Foundation", "Mar 2026", "kubernetes",
+         "https://www.credly.com/badges/38edcc44-ba5c-4762-8b19-335f286b3a96"),
+        ("saa", "SAA", "AWS Solutions Architect Associate", "AWS", "Jan 2026", "aws",
+         "https://www.credly.com/badges/393932de-9587-40b5-96c7-9cdc582aebe1"),
+        ("tfa", "TFA", "HashiCorp Terraform Associate (004)", "HashiCorp", "Jan 2026", "terraform",
+         "https://www.credly.com/badges/99d7c8f1-d7e1-4326-abe1-4d5f0916b8a5"),
     ],
-    "certs": [  # id, code, issuer, full name, issued, url
-        ("cks", "CKS", "CNCF", "Certified Kubernetes Security Specialist", "JUL 2026", "https://sdedu.cloud/blog/cks"),
-        ("cka", "CKA", "The Linux Foundation", "Certified Kubernetes Administrator", "MAR 2026", "https://sdedu.cloud/blog/cka"),
-        ("saa", "SAA", "AWS", "Certified Solutions Architect, Associate (SAA-C03)", "JAN 2026", "https://sdedu.cloud/blog/aws-saa"),
-        ("tfa", "TA-004", "HashiCorp", "Certified Terraform Associate (004)", "JAN 2026", "https://sdedu.cloud/blog/terraform-associate"),
-    ],
-    "certs_next": [
-        "AWS DevOps Engineer, Professional (DOP-C02)",
-        "NVIDIA AI Infrastructure and Operations (NCA-AIIO)",
-    ],
-    "stack": [  # row label, items; a leading "*" marks a main tool
-        ("Cloud & IaC", ["*AWS", "EKS", "ECS Fargate", "RDS", "S3", "IAM", "KMS", "Organizations", "Bedrock",
-                         "*Terraform", "Terragrunt", "CloudFormation", "Ansible"]),
-        ("Kubernetes", ["*Kubernetes", "Karpenter", "Helm", "Argo CD", "Traefik (Gateway API)", "Docker"]),
-        ("K8s security", ["NetworkPolicies", "Seccomp", "AppArmor", "OPA Gatekeeper", "ValidatingAdmissionPolicy",
-                          "Falco", "Trivy", "audit logging"]),
-        ("Supply chain & access", ["Dependency-Track", "SBOM (CycloneDX, SPDX)", "Cloudflare Zero Trust", "Okta (OIDC, SAML)"]),
-        ("FinOps", ["CUR 2.0", "FOCUS", "AWS Cost Categories", "Athena", "Metabase", "Savings Plans"]),
-        ("Observability", ["*Prometheus", "Grafana", "Datadog", "Sentry", "SLOs & error budgets"]),
-        ("CI/CD", ["GitHub Actions", "CircleCI", "Bash", "Linux"]),
-        ("Code", ["*Python", "FastAPI", "LangChain", "Celery", "TypeScript", "React", "Express", "NestJS", "SQL"]),
-        ("Data", ["PostgreSQL", "pgvector", "Redis"]),
+    "certs_next": "next: DOP-C02 · NCA-AIIO",
+    "experience": [
+        {
+            "dates": "Sep 2026 - now",
+            "current": True,
+            "role": "Site Reliability Engineer",
+            "org": "Welcome to the Jungle · Platform team, apprenticeship",
+            "metrics": [
+                ("$49k/yr", "savings found by the FinOps audit I led"),
+                ("95%", "of AWS spend tagged, enforced in CI"),
+                ("7.7M", "rows migrated to Dependency-Track v5, no maintenance window"),
+                ("1.36 -> 1.37", "EKS upgrade I led, preprod then production"),
+            ],
+        },
+        {
+            "dates": "Oct 2025 - Sep 2026",
+            "current": False,
+            "role": "Backend & agentic developer",
+            "org": "Swapn · apprenticeship",
+            "metrics": [
+                ("-40%", "AI inference cost on AWS Bedrock"),
+                ("+30%", "deployment frequency after automating CI/CD"),
+            ],
+        },
     ],
     "projects": [
         {
             "id": "vllm",
-            "tag": "PRJ-01",
-            "status": ("IN PROGRESS", "warn"),
-            "title": "vLLM-inference-EKS",
-            "summary": "LLM inference on a GPU Kubernetes cluster on EKS, provisioned with Terraform. The repo covers SLOs, observability, load testing and chaos experiments.",
-            "highlight": None,
-            "bom": "Terraform · EKS · GPU nodes · vLLM",
-            "cta": "repo",
-            "url": "https://github.com/Stephane-Dedu/vLLM-inference-EKS",
+            "shape": "gpu",
+            "status": ("in progress", "wip"),
+            "scope": "lab",
+            "year": "2026",
+            "title": "vLLM on EKS",
+            "summary": "Running an LLM on an AWS GPU cluster as cleanly and reliably as I can, on a side-project budget.",
+            "facts": [
+                "~$10/month with tear-down, not ~$700 on-demand",
+                "9 ADRs: every choice and what it costs",
+                "EKS in Terraform, platform in GitOps with Argo CD",
+            ],
+            "url": "https://sdedu.cloud/projects/vllm-eks",
         },
         {
             "id": "fissure",
-            "tag": "PRJ-02",
-            "status": ("WRITE-UP", "accent"),
-            "title": "Fissure on AWS",
-            "summary": "A mobile app backend moved off one public EC2 instance to ECS Fargate behind an ALB, with RDS PostgreSQL Multi-AZ in private subnets. All of it in Terraform.",
-            "highlight": ("$30/mo fixed", "$8-15/mo pay-per-use"),
-            "bom": "ECS · ECR · ALB · RDS · NAT",
-            "cta": "write-up",
-            "url": "https://sdedu.cloud/blog/fissure-retex",
+            "shape": "fissure",
+            "status": ("live", "ok"),
+            "scope": "production",
+            "year": "2026",
+            "title": "Fissure",
+            "summary": "My mobile app's backend, moved off a public EC2 instance with every port open to ECS Fargate and Multi-AZ RDS in private subnets.",
+            "facts": [
+                "Compute from ~$30/month fixed to ~$8-15/month",
+                "Rollbacks in minutes instead of a manual SSH session",
+                "All of it in Terraform",
+            ],
+            "url": "https://sdedu.cloud/projects/fissure",
         },
     ],
-    "experience": [
-        {
-            "rev": "REV 2 · CURRENT",
-            "dates": "Sep 2026 - present",
-            "role": "Site Reliability Engineer",
-            "org": "Welcome to the Jungle",
-            "note": "apprenticeship, Platform team",
-            "current": True,
-            "metrics": [("1.36 -> 1.37", "EKS upgrade I led"), ("7.7M", "rows migrated"),
-                        ("95%", "of AWS spend tagged"), ("$49k/yr", "savings identified")],
-            "bullets": [
-                "Led the EKS upgrade from Kubernetes 1.36 to 1.37, preprod then production: control plane and add-ons in Terraform, Karpenter nodes through Argo CD, and an upgrade runbook the team reuses.",
-                "Migrated Dependency-Track from v4 to v5 in production with no maintenance window. 60 projects, 1,000+ vulnerabilities, findings parity checked (127/128).",
-                "Took the SBOM console of 32 repositories off the public internet with Cloudflare Zero Trust (WARP + Okta). CI uploads through a service token, all in Terraform.",
-                "Led FinOps on a $20k/month AWS bill. The audit found CPU requests 4x above usage, and 80% of spend is now allocated per product (CUR 2.0, Athena, Metabase).",
-                "Enforced cost tagging in Terraform and Kubernetes with a tag policy, ValidatingAdmissionPolicy and a CI check. Wrote and presented the ADRs.",
-            ],
-        },
-        {
-            "rev": "REV 1",
-            "dates": "Oct 2025 - Sep 2026",
-            "role": "Backend & agentic developer",
-            "org": "Swapn",
-            "note": "apprenticeship",
-            "current": False,
-            "metrics": [("-40%", "AI inference cost"), ("+30%", "deployment frequency"), ("90%+", "errors tracked in Sentry")],
-            "bullets": [
-                "Cut AWS Bedrock inference costs by 40% with prompt caching and ElastiCache (Redis). Locked down S3 assets with fine-grained IAM, KMS and signed URLs.",
-                "Async FastAPI microservices in Clean Architecture, PostgreSQL/pgvector, Celery and LLM agent tooling, deployed to Kubernetes with Helm and watched with Prometheus and Grafana.",
-                "Automated tests and CI/CD with GitHub Actions and Docker.",
-            ],
-        },
+    "toolbox": [
+        ("platform", ["AWS", "EKS", "Terraform", "Terragrunt", "Argo CD", "Karpenter", "Helm"]),
+        ("security", ["Dependency-Track", "Cloudflare Zero Trust", "OPA Gatekeeper", "Falco", "Trivy"]),
+        ("finops & obs", ["CUR 2.0", "Athena", "Prometheus", "Grafana", "Datadog"]),
+        ("code", ["Python", "FastAPI", "TypeScript", "Bash", "PostgreSQL"]),
     ],
-    "sections": {  # id: (number, title, note)
-        "certs": ("01", "Certifications", "4 PASSED · 2 IN PROGRESS"),
-        "experience": ("02", "Experience", "ROLLOUT HISTORY"),
-        "work": ("03", "Featured work", "SIDE PROJECTS"),
-        "stack": ("04", "Stack", "WHAT I WORK WITH"),
+    "footer": ("Paris · FR EN ES RO JA", "thanks for reading"),
+    "sections": {  # id: (title, note)
+        "certs": ("Certifications", "next: DOP-C02 · NCA-AIIO"),
+        "impact": ("Impact", "2 roles · 2025 - now"),
+        "projects": ("Projects", "case studies on sdedu.cloud"),
+        "toolbox": ("Toolbox", ""),
     },
 }
 
 # --------------------------------------------------------------------------- themes
+# Dark = the site's stage tokens; light = its blog light theme.
 
 THEMES = {
-    "light": dict(bg="#F5F5F2", surface="#FBFBF9", ink="#141414", sub="#3A3A35", muted="#66665F",
-                  faint="#A6A69F", line="#DCDCD4", grid="#E2E2DA", chip="#F1F1EC", accent="#2B50F0",
-                  accentFg="#FFFFFF", ok="#17924D", warn="#B45309"),
-    "dark": dict(bg="#0C0C0D", surface="#131315", ink="#ECECEA", sub="#C9C9C3", muted="#8E8E88",
-                 faint="#56564F", line="#2A2A2E", grid="#1E1E21", chip="#18181B", accent="#8197FF",
-                 accentFg="#0C0C0D", ok="#3CCF7A", warn="#FBBF24"),
+    "dark": dict(bg="#0C0C0D", fg="#ECECEA", muted="#9A9A93", faint="#5E5E57", line="#26262A",
+                 accent="#8197FF", ok="#3CCF7A", wip="#E8B85A", dot="#EDF2FF", shaft="#8094C2",
+                 btn_line="#34343A", dark=True),
+    "light": dict(bg="#F5F5F2", fg="#141414", muted="#66665F", faint="#A6A69F", line="#E0E0D9",
+                  accent="#2B50F0", ok="#17924D", wip="#B7791F", dot="#1D2230", shaft="#9AA3B8",
+                  btn_line="#D6D6CE", dark=False),
 }
 
 # --------------------------------------------------------------------------- fonts
 
 
 class Face:
-    def __init__(self, file: str, wght: int, family: str, cls: str, css: str, features: list[str]):
-        varfont = TTFont(FONTS / file)
-        static = instancer.instantiateVariableFont(varfont, {"wght": wght}, inplace=False)
+    def __init__(self, file: str, wght: int | None, family: str, cls: str, css: str, features: list[str]):
+        font = TTFont(FONTS / file)
+        if "fvar" in font:
+            font = instancer.instantiateVariableFont(font, {"wght": wght}, inplace=False)
         buf = io.BytesIO()
-        static.flavor = None
-        static.save(buf)
+        font.flavor = None
+        font.save(buf)
         self.ttf = buf.getvalue()
         font = TTFont(io.BytesIO(self.ttf))
         self.upm = font["head"].unitsPerEm
@@ -198,12 +198,26 @@ class Face:
 
 
 MONO_STACK = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
-SERIF = Face("eczar-latin-wght-normal.woff2", 600, "SD Eczar", "se",
-             "font-family:'SD Eczar',Georgia,'Times New Roman',serif;font-weight:600", ["kern"])
+SERIF_STACK = "'Iowan Old Style',Georgia,'Times New Roman',serif"
+ROUND_STACK = "ui-rounded,'SF Pro Rounded',system-ui,sans-serif"
+
+
+def _serif(w, cls):
+    return Face("eczar-latin-wght-normal.woff2", w, "SD Eczar", cls, f"font-family:'SD Eczar',{SERIF_STACK};font-weight:{w}", ["kern"])
+
+
+DISPLAY = _serif(700, "d")  # titles
+SEMI = _serif(600, "s")  # emphasis
+READ = _serif(400, "r")  # running text (the site's Wremena falls back to a serif too)
 MONO = Face("jetbrains-mono-latin-wght-normal.woff2", 400, "SD Mono", "m",
             f"font-family:'SD Mono',{MONO_STACK};font-weight:400;font-variant-ligatures:none", [])
-MONOB = Face("jetbrains-mono-latin-wght-normal.woff2", 700, "SD Mono", "mb",
-             f"font-family:'SD Mono',{MONO_STACK};font-weight:700;font-variant-ligatures:none", [])
+MONOM = Face("jetbrains-mono-latin-wght-normal.woff2", 500, "SD Mono", "mm",
+             f"font-family:'SD Mono',{MONO_STACK};font-weight:500;font-variant-ligatures:none", [])
+ROUND = Face("m-plus-rounded-1c-latin-400-normal.woff2", 400, "SD Rounded", "o",
+             f"font-family:'SD Rounded',{ROUND_STACK};font-weight:400", ["kern"])
+ROUNDM = Face("m-plus-rounded-1c-latin-500-normal.woff2", 500, "SD Rounded", "om",
+              f"font-family:'SD Rounded',{ROUND_STACK};font-weight:500", ["kern"])
+FACES = (DISPLAY, SEMI, READ, MONO, MONOM, ROUND, ROUNDM)
 
 # --------------------------------------------------------------------------- svg helpers
 
@@ -213,20 +227,24 @@ def esc(s: str) -> str:
 
 
 def f(v: float) -> str:
-    return f"{v:.2f}".rstrip("0").rstrip(".")
+    return f"{v:.1f}".rstrip("0").rstrip(".")
 
 
 class Svg:
-    def __init__(self, w: float, h: float, t: dict, label: str):
-        self.w, self.h, self.t, self.label = w, h, t, label
+    def __init__(self, w: float, h: float, label: str):
+        self.w, self.h, self.label = w, h, label
         self.body: list[str] = []
         self.defs: list[str] = []
         self.css: list[str] = []
         self.used: dict[Face, set[str]] = defaultdict(set)
-        self.canvas: tuple[float, float] | None = None  # (canvas width, x offset) for tiles in a row
+        self.canvas: tuple[float, float] | None = None  # (canvas width, x offset) for a tile in a row
 
     def add(self, *parts: str) -> None:
         self.body.extend(parts)
+
+    def style(self, css: str) -> None:
+        if css not in self.css:
+            self.css.append(css)
 
     def text(self, x, y, s, face, size, fill, anchor="start", ls=0.0, extra="") -> float:
         full = face.width(s, size, ls)
@@ -242,15 +260,9 @@ class Svg:
         self.body.append(f"<text {attrs}{extra}>{esc(s)}</text>")
         return full
 
-    def run(self, x, y, parts, size, gap=0.0) -> float:
-        """Place (text, face, fill) parts one after the other; returns the end x."""
-        for s, face, fill in parts:
-            x += self.text(x, y, s, face, size, fill) + gap
-        return x
-
     def render(self) -> str:
         fonts = "".join(face.fontface(chars) for face, chars in self.used.items())
-        classes = "text{white-space:pre}" + "".join(f".{face.cls}{{{face.css}}}" for face in (SERIF, MONO, MONOB))
+        classes = "text{white-space:pre}" + "".join(f".{fc.cls}{{{fc.css}}}" for fc in FACES)
         motion = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
         style = f"<style>{fonts}{classes}{''.join(self.css)}{motion}</style>"
         defs = f"<defs>{''.join(self.defs)}</defs>" if self.defs else ""
@@ -258,12 +270,12 @@ class Svg:
         if self.canvas:
             w, dx = self.canvas
             body = f'<g transform="translate({f(dx)} 0)">{body}</g>'
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="{f(w)}" height="{f(self.h)}" '
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{f(w)}" height="{f(self.h)}" '
                 f'viewBox="0 0 {f(w)} {f(self.h)}" role="img" aria-label="{esc(self.label)}">'
                 f"<title>{esc(self.label)}</title>{style}{defs}{body}</svg>")
 
 
-def slot(i: int, n: int, gap: float = 8) -> tuple[float, float, float]:
+def slot(i: int, n: int, gap: float) -> tuple[float, float, float]:
     """Canvas width, x offset and tile width so that n images at 100/n % each, with no
     whitespace between them, fill the 846px row with equal gaps and flush outer edges."""
     tile = (W - (n - 1) * gap) / n
@@ -286,445 +298,567 @@ def wrap(text: str, face: Face, size: float, maxw: float) -> list[str]:
     return lines
 
 
-def chamfer(x, y, w, h, c=7) -> str:
-    """Rectangle with the top-right and bottom-left corners cut at 45 degrees."""
-    return (f"{f(x)},{f(y)} {f(x + w - c)},{f(y)} {f(x + w)},{f(y + c)} "
-            f"{f(x + w)},{f(y + h)} {f(x + c)},{f(y + h)} {f(x)},{f(y + h - c)}")
+def wrap_runs(runs, size, maxw):
+    """runs: [(text, face, color)] -> lines of [(word, face, color, x)]"""
+    words, pending = [], False
+    for text, face, color in runs:
+        for k, part in enumerate(text.split(" ")):
+            if part:
+                words.append((part, face, color, k > 0 or pending))
+            pending = False
+        pending = text.endswith(" ")
+    lines, cur, x = [], [], 0.0
+    for word, face, color, spaced in words:
+        gap = face.width(" ", size) if (cur and spaced) else 0
+        w = face.width(word, size)
+        if cur and x + gap + w > maxw:
+            lines.append(cur)
+            cur, x, gap = [], 0.0, 0
+        cur.append((word, face, color, x + gap))
+        x += gap + w
+    lines.append(cur)
+    return lines
 
 
-def arrow_ne(x, y, color, s=7.0, sw=1.4) -> str:
-    return (f'<path d="M{f(x)} {f(y + s)} L{f(x + s)} {f(y)} M{f(x + s * 0.3)} {f(y)} H{f(x + s)} V{f(y + s * 0.7)}" '
-            f'fill="none" stroke="{color}" stroke-width="{sw}" stroke-linecap="square"/>')
+def arrow(kind: str, x, y, color, s=6.5, sw=1.3) -> str:
+    """Hand-drawn arrows (the fonts' Latin subsets have no arrow glyphs). (x, y): left end, mid height."""
+    if kind == "ne":
+        d = f"M{f(x)} {f(y + s / 2)} L{f(x + s)} {f(y - s / 2)} M{f(x + s * 0.3)} {f(y - s / 2)} H{f(x + s)} V{f(y + s * 0.2)}"
+    elif kind == "down":
+        d = f"M{f(x + s / 2)} {f(y - s / 2 - 1)} V{f(y + s / 2 + 1)} M{f(x)} {f(y + 0.5)} L{f(x + s / 2)} {f(y + s / 2 + 1)} L{f(x + s)} {f(y + 0.5)}"
+    else:  # right
+        d = f"M{f(x)} {f(y)} H{f(x + s * 1.6)} M{f(x + s * 1.6 - 3.5)} {f(y - 3.5)} L{f(x + s * 1.6)} {f(y)} L{f(x + s * 1.6 - 3.5)} {f(y + 3.5)}"
+    return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{sw}" stroke-linecap="round" stroke-linejoin="round"/>'
 
 
-def arrow_right(x, y, w, color, sw=1.3) -> str:
-    return (f'<path d="M{f(x)} {f(y)} H{f(x + w)} M{f(x + w - 4)} {f(y - 3.5)} L{f(x + w)} {f(y)} L{f(x + w - 4)} {f(y + 3.5)}" '
-            f'fill="none" stroke="{color}" stroke-width="{sw}"/>')
+PULSE = (".pulse{transform-box:fill-box;transform-origin:center;animation:pulse 2.6s ease-out infinite}"
+         "@keyframes pulse{0%{transform:scale(1);opacity:.6}80%,100%{transform:scale(2.8);opacity:0}}")
 
 
-def crosshair(x, y, color, r=4.5) -> str:
-    return (f'<path d="M{f(x - r)} {f(y)} H{f(x + r)} M{f(x)} {f(y - r)} V{f(y + r)}" stroke="{color}" stroke-width="1"/>'
-            f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(r * 0.55)}" fill="none" stroke="{color}" stroke-width="1"/>')
+def status_dot(svg: Svg, cx, cy, color, r=3.0, pulse=False) -> None:
+    if pulse:
+        svg.style(PULSE)
+        svg.add(f'<circle class="pulse" cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="{color}"/>')
+    svg.add(f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="{color}"/>')
 
 
-PULSE_CSS = (".pulse{transform-box:fill-box;transform-origin:center;animation:pulse 2.6s ease-out infinite}"
-             "@keyframes pulse{0%{transform:scale(1);opacity:.6}80%,100%{transform:scale(2.8);opacity:0}}")
+def hline(svg: Svg, x1, x2, y, color) -> None:
+    svg.add(f'<path d="M{f(x1)} {f(y + .5)} H{f(x2)}" stroke="{color}"/>')
 
 
-def status_dot(svg: Svg, cx, cy, color, r=3.6) -> None:
-    svg.css.append(PULSE_CSS) if PULSE_CSS not in svg.css else None
-    svg.add(f'<circle class="pulse" cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="{color}"/>',
-            f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="{color}"/>')
+# --------------------------------------------------------------------------- particle sculptures (ports of src/stage/shapes.ts)
 
 
-def frame(svg: Svg, x, y, w, h, fill, stroke, rx=6) -> None:
-    svg.add(f'<rect x="{f(x + .5)}" y="{f(y + .5)}" width="{f(w - 1)}" height="{f(h - 1)}" rx="{rx}" '
-            f'fill="{fill}" stroke="{stroke}"/>')
+def rng(seed: int):
+    s = seed & 0xFFFFFFFF
+
+    def r() -> float:
+        nonlocal s
+        s = (s + 0x6D2B79F5) & 0xFFFFFFFF
+        t = s
+        t = ((t ^ (t >> 15)) * (t | 1)) & 0xFFFFFFFF
+        t ^= (t + (((t ^ (t >> 7)) * (t | 61)) & 0xFFFFFFFF)) & 0xFFFFFFFF
+        return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296
+
+    return r
+
+
+def sample(pts: list, n: int) -> list:
+    return pts if len(pts) <= n else [pts[int(k * len(pts) / n)] for k in range(n)]
+
+
+def box(pts, r, count, cx, cy, cz, w, h, d, shade=0.5, edge=0.35):
+    faces = [(w * h, 0), (w * h, 1), (w * d, 2), (w * d, 3), (h * d, 4), (h * d, 5)]
+    total = sum(a for a, _ in faces)
+    for _ in range(count):
+        u, v = r() - 0.5, r() - 0.5
+        if r() < edge:
+            if r() < 0.5:
+                u = math.copysign(0.5, u)
+            else:
+                v = math.copysign(0.5, v)
+        pick, face = r() * total, 0
+        for area, fc in faces:
+            pick -= area
+            if pick <= 0:
+                face = fc
+                break
+        s = shade
+        if face == 0:
+            x, y, z = u * w, v * h, d / 2
+        elif face == 1:
+            x, y, z, s = u * w, v * h, -d / 2, s * 0.7
+        elif face == 2:
+            x, y, z, s = u * w, h / 2, v * d, min(1, s * 1.35)
+        elif face == 3:
+            x, y, z, s = u * w, -h / 2, v * d, s * 0.5
+        elif face == 4:
+            x, y, z, s = w / 2, u * h, v * d, s * 0.85
+        else:
+            x, y, z, s = -w / 2, u * h, v * d, s * 0.85
+        pts.append((cx + x, cy + y, cz + z, s))
+
+
+def cloud_shape(n: int) -> list:
+    r = rng(11)
+    puffs = []
+    for _ in range(26):
+        a = r() * TAU
+        d = math.sqrt(r()) * 1.45
+        rad = 0.45 + r() * 0.55 * (1 - d / 2.2)
+        puffs.append((math.cos(a) * d * 1.3, 1.6 + rad * 0.6 + r() * 0.35 * (1.6 - d), math.sin(a) * d * 0.75, rad))
+    puffs += [(0, 2.15, 0, 0.95), (-0.7, 2, 0.1, 0.8), (0.75, 2.05, -0.1, 0.85), (0.2, 2.6, 0, 0.7)]
+    base, pts = 1.25, []
+    for _ in range(int(n * 2.2)):
+        px, py, pz, pr = puffs[int(r() * len(puffs))]
+        u, t = r() * 2 - 1, r() * TAU
+        rr = pr * (1 if r() < 0.8 else r() ** (1 / 3))
+        s = math.sqrt(1 - u * u)
+        x, y, z = px + rr * s * math.cos(t), py + rr * u, pz + rr * s * math.sin(t)
+        if y < base:
+            if r() < 0.85:
+                continue
+            y = base + r() * 0.04
+        inside = any((x - qx) ** 2 + (y - qy) ** 2 + (z - qz) ** 2 < (qr * 0.92) ** 2
+                     for qx, qy, qz, qr in puffs if not (qr == pr and qx == px))
+        if inside and r() < 0.9:
+            continue
+        pts.append((x, y, z, min(1, 0.25 + (y - base) * 0.55 + u * 0.2)))
+    return sample(pts, n)
+
+
+def fissure_shape(n: int) -> list:
+    r = rng(101)
+    Wd, H, D = 1.3, 3.1, 0.55
+    pts = []
+
+    def crack(y):
+        return 0.08 * math.sin(y * 7.1) + 0.12 * math.sin(y * 2.3 + 1) + 0.05 * math.sin(y * 17)
+
+    for _ in range(n * 2):
+        y = r() * H
+        cut = crack(y)
+        side = -1 if r() < 0.5 else 1
+        gap = 0.07 + y * 0.035
+        face = r()
+        if face < 0.55:
+            x = -Wd / 2 + r() * (Wd / 2 + cut) if side < 0 else cut + r() * (Wd / 2 - cut)
+            z = (0.5 if r() < 0.6 else -0.5) * D
+            s = 0.65 if z > 0 else 0.4
+        elif face < 0.75:
+            x, z, s = cut, (r() - 0.5) * D, 1.15  # the crack walls, lit from inside: runs hot
+        else:
+            x, z, s = side * (Wd / 2), (r() - 0.5) * D, 0.5
+        lean = side * (gap + y * 0.02)
+        pts.append((x + lean, y + 0.05, z, s))
+    box(pts, r, round(n * 0.12), 0, 0.03, 0, Wd * 1.5, 0.06, D * 1.8, 0.45, 0.6)
+    return sample(pts, n)
+
+
+def gpu_shape(n: int) -> list:
+    r = rng(202)
+    L, H, T = 3.3, 1.32, 0.48
+    front, x0 = T / 2, -L / 2 + 0.1
+    fans = [(-0.58, 0.52), (0.82, 0.52)]
+    card = []
+
+    def in_fan(x, y):
+        return any(math.hypot(x - fx, y) < fr + 0.015 for fx, fr in fans)
+
+    for _ in range(int(n * 0.42)):
+        x, y = x0 + r() * (L / 2 - x0), (r() - 0.5) * H
+        if r() < 0.22:
+            if r() < 0.5:
+                y = math.copysign(H / 2, y)
+            else:
+                x = x0 if r() < 0.5 else L / 2
+        if in_fan(x, y):
+            continue
+        edge = abs(y) > H / 2 - 0.01 or x <= x0 + 0.01 or x >= L / 2 - 0.01
+        card.append((x, y, front, 0.95 if edge else 0.55))
+    for _ in range(int(n * 0.04)):  # light bar: runs hot
+        card.append((0.05 + r() * (L / 2 - 0.3), H / 2 - 0.075 + (r() - 0.5) * 0.02, front + 0.004, 1.2))
+    for fx, fr in fans:
+        for _ in range(int(n * 0.035)):
+            a, rr = r() * TAU, fr + (r() - 0.5) * 0.025
+            card.append((fx + math.cos(a) * rr, math.sin(a) * rr, front, 1))
+        for _ in range(int(n * 0.1)):
+            blade, t, u = int(r() * 9), r(), r() - 0.5
+            rr = 0.14 + t * (fr - 0.19)
+            a = blade / 9 * TAU + t * 0.95 + u * 0.36
+            card.append((fx + math.cos(a) * rr, math.sin(a) * rr, front - 0.07 + u * 0.05, 0.8 + 0.15 * t))
+        for _ in range(int(n * 0.025)):
+            a = r() * TAU
+            rr = 0.135 if r() < 0.35 else math.sqrt(r()) * 0.13
+            card.append((fx + math.cos(a) * rr, math.sin(a) * rr, front - 0.035, 1 if rr > 0.13 else 0.7))
+    for _ in range(int(n * 0.12)):
+        x = x0 + 0.08 + int(r() * 52) * ((L / 2 - x0 - 0.16) / 52)
+        top = r() < 0.7
+        card.append((x, (1 if top else -1) * (H / 2 - r() * 0.05), -T / 2 + 0.06 + r() * (T - 0.1), 0.75 if top else 0.45))
+    for _ in range(int(n * 0.08)):
+        card.append((x0 + r() * (L / 2 - x0), (r() - 0.5) * H, -T / 2, 0.38))
+    for _ in range(int(n * 0.03)):
+        card.append((L / 2, (r() - 0.5) * H, (r() - 0.5) * T, 0.5))
+    for _ in range(int(n * 0.05)):  # board and gold fingers
+        x, y = x0 + r() * (L / 2 - x0 - 0.05), -H / 2 - r() * 0.09
+        finger = -1.1 < x < 0.45 and y < -H / 2 - 0.03
+        if finger and int((x + 1.1) * 38) % 2 == 1:
+            continue
+        card.append((x, y, -T / 2 + 0.05, 1.15 if finger else 0.5))
+    box(card, r, round(n * 0.025), L / 2 - 0.55, H / 2 + 0.07, -0.04, 0.34, 0.14, 0.2, 0.65, 0.6)
+    tilt = -0.1
+    ct, st = math.cos(tilt), math.sin(tilt)
+    return sample([(x, 1.72 + y * ct - z * st, y * st + z * ct, s) for x, y, z, s in card], n)
+
+
+def project_points(pts, yaw, pitch, dist, scale, cx, cy, y_mid=1.6):
+    cyw, syw, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
+    out = []
+    for x, y, z, s in pts:
+        x1, z1 = x * cyw - z * syw, x * syw + z * cyw
+        y0 = y - y_mid
+        y1, z2 = y0 * cp - z1 * sp, y0 * sp + z1 * cp
+        k = dist / (dist - z2)
+        out.append((cx + x1 * k * scale, cy - y1 * k * scale, z2, s, k))
+    return out
+
+
+def draw_points(svg: Svg, t: dict, proj, size=1.0, twinkle=0) -> tuple[float, float, float, float]:
+    """Dots as zero-length round-capped subpaths, grouped by size and opacity. Returns the bbox."""
+    zs = [p[2] for p in proj]
+    zmin, zmax = min(zs), max(zs)
+    groups: dict[tuple[float, float], list[str]] = defaultdict(list)
+    glow: list[str] = []
+    tw: list[str] = []
+    for i, (x, y, z, s, k) in enumerate(proj):
+        depth = (z - zmin) / ((zmax - zmin) or 1)
+        lit = min(s, 1.0)
+        if t["dark"]:
+            op = (0.16 + 0.7 * lit) * (0.55 + 0.45 * depth)
+        else:
+            op = (0.12 + 0.55 * lit) * (0.6 + 0.4 * depth)
+        d = (0.9 + 0.9 * lit) * k * size
+        key = (round(d * 4) / 4, round(min(op, 1) * 10) / 10)
+        seg = f"M{f(x)} {f(y)}h0"
+        if twinkle and i % twinkle == 0 and s > 0.6:
+            tw.append(seg)
+        else:
+            groups[key].append(seg)
+        if s > 1 and t["dark"]:
+            glow.append(seg)
+    for (d, op), segs in sorted(groups.items()):
+        svg.add(f'<path d="{"".join(segs)}" stroke="{t["dot"]}" stroke-width="{d}" stroke-opacity="{op}" stroke-linecap="round"/>')
+    if glow:
+        svg.add(f'<path d="{"".join(glow)}" stroke="{t["dot"]}" stroke-width="{f(5 * size)}" stroke-opacity="0.12" stroke-linecap="round"/>',
+                f'<path d="{"".join(glow)}" stroke="#FFFFFF" stroke-width="{f(2 * size)}" stroke-opacity="0.9" stroke-linecap="round"/>')
+    if tw:
+        svg.style(".tw{animation:tw 3.2s ease-in-out infinite}.tw2{animation-delay:-1.6s}"
+                  "@keyframes tw{0%,100%{stroke-opacity:.25}50%{stroke-opacity:1}}")
+        half = len(tw) // 2
+        for cls, segs in (("tw", tw[:half]), ("tw tw2", tw[half:])):
+            if segs:
+                svg.add(f'<path class="{cls}" d="{"".join(segs)}" stroke="{t["dot"]}" stroke-width="{f(2.2 * size)}" stroke-linecap="round"/>')
+    xs, ys = [p[0] for p in proj], [p[1] for p in proj]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def leader(svg: Svg, t: dict, x, y, label: str, direction: int, rise=30, run=70) -> None:
+    """The site's readout: a 1px line up at 45 degrees, then out, then the label."""
+    lw = MONO.width(label, 10.5)
+    end = x + direction * (rise + run + 8 + lw)
+    if end > svg.w - 14 or end < 14:
+        direction = -direction
+    x1, y1 = x + direction * rise, y - rise
+    x2 = x1 + direction * run
+    col = "rgb(231,233,237)" if t["dark"] else t["fg"]
+    svg.add(f'<path d="M{f(x)} {f(y)} L{f(x1)} {f(y1)} H{f(x2)}" fill="none" stroke="{col}" stroke-opacity="0.45"/>',
+            f'<circle cx="{f(x)}" cy="{f(y)}" r="1.8" fill="{col}" fill-opacity="0.8"/>')
+    svg.text(x2 + direction * 8, y1 + 3.5, label, MONO, 10.5, t["fg"], anchor="start" if direction > 0 else "end")
+
+
+def floor_glow(svg: Svg, t: dict, cx, cy, rx, ry, gid="fl") -> None:
+    svg.defs.append(f'<radialGradient id="{gid}"><stop offset="0" stop-color="{t["shaft"]}" stop-opacity="{0.22 if t["dark"] else 0.18}"/>'
+                    f'<stop offset="1" stop-color="{t["shaft"]}" stop-opacity="0"/></radialGradient>')
+    svg.add(f'<ellipse cx="{f(cx)}" cy="{f(cy)}" rx="{f(rx)}" ry="{f(ry)}" fill="url(#{gid})"/>')
 
 
 # --------------------------------------------------------------------------- hero
 
 
-def sparkline(seed: int, n: int, kind: str) -> list[float]:
-    rnd = random.Random(seed)
-    vals = []
-    for i in range(n):
-        p = i / (n - 1)
-        if kind == "latency":
-            v = 0.34 + 0.07 * math.sin(p * 17) + rnd.uniform(-0.06, 0.06) + (0.2 if 0.62 < p < 0.66 else 0)
-        elif kind == "traffic":
-            v = 0.5 + 0.32 * math.sin(p * math.tau * 2 - 1.2) + rnd.uniform(-0.05, 0.05)
-        elif kind == "errors":
-            v = 0.1 + rnd.uniform(-0.04, 0.04) + (0.42 if 0.63 < p < 0.66 else 0)
-        else:
-            v = 0.48 + 0.12 * math.sin(p * 5) + 0.12 * p + rnd.uniform(-0.03, 0.03)
-        vals.append(min(max(v, 0.03), 0.97))
-    return vals
-
-
 def hero(t: dict) -> Svg:
     c = CONTENT
-    H, TOP, BLOCK = 316, 34, 246
-    label = (f"{c['name']}, Site Reliability Engineer (apprentice) at Welcome to the Jungle, Paris. "
-             f"{c['pitch']} Certified CKS, CKA, AWS Solutions Architect Associate and Terraform Associate.")
-    svg = Svg(W, H, t, label)
-    svg.defs.append(f'<pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">'
-                    f'<circle cx="1" cy="1" r="0.9" fill="{t["grid"]}"/></pattern>')
-    frame(svg, 0, 0, W, H, t["bg"], t["line"])
-    svg.add(f'<rect x="1" y="{TOP}" width="{W - 2}" height="{BLOCK - TOP}" fill="url(#dots)"/>')
+    x0, text_w = 44, 410
+    pitch = wrap_runs([(s, SEMI if em else READ, t["fg"] if em else t["muted"]) for s, em in c["pitch"]], 19, text_w)
+    py0 = 232
+    H = max(330, py0 + (len(pitch) - 1) * 27 + 52)
+    label = (f"{c['name']}. {c['role']}. Certified {c['certline'].replace(' / ', ', ')}. "
+             + "".join(s for s, _ in c["pitch"]))
+    svg = Svg(W, H, label)
+    svg.add(f'<rect width="{W}" height="{H}" rx="8" fill="{t["bg"]}"/>')
 
-    # top bar
-    svg.add(f'<line x1="1" y1="{TOP}" x2="{W - 1}" y2="{TOP}" stroke="{t["line"]}"/>')
-    status_dot(svg, 20, 17.5, t["ok"])
-    svg.text(32, 21.5, "all systems operational", MONO, 11, t["ok"])
-    svg.text(W - 18, 21.5, "sdedu.cloud · paris, fr", MONO, 11, t["muted"], anchor="end")
-    mid = "~/stephane-dedu · README.md"
-    svg.text(W / 2, 21.5, mid, MONO, 11, t["faint"], anchor="middle")
+    # the room, right side: shaft of light, floor grid, cloud, rain, dust
+    cx, horizon = 662, H - 74
+    if t["dark"]:
+        svg.defs.append(f'<linearGradient id="shaft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{t["shaft"]}" stop-opacity="0.16"/>'
+                        f'<stop offset="1" stop-color="{t["shaft"]}" stop-opacity="0"/></linearGradient>')
+        svg.add(f'<path d="M{cx - 70} 0 H{cx + 70} L{cx + 140} {horizon + 40} H{cx - 140} Z" fill="url(#shaft)"/>')
+    # the floor fades out toward the horizon and away from the light, so it never runs under the text
+    svg.defs.append(f'<radialGradient id="fade" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{H}" r="300">'
+                    '<stop offset="0" stop-color="#fff"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.8"/>'
+                    '<stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>'
+                    f'<mask id="floor"><rect x="0" y="{horizon}" width="{W}" height="{H - horizon}" fill="url(#fade)"/></mask>')
+    grid = []
+    for k in range(1, 7):  # horizontal lines, closer together toward the horizon
+        y = horizon + (H - horizon) * (k / 6) ** 1.6
+        grid.append(f"M{cx - 330} {f(y)} H{W}")
+    for k in range(-9, 10):
+        grid.append(f"M{f(cx + k * 14)} {horizon} L{f(cx + k * 95)} {H}")
+    svg.add(f'<path d="{" ".join(grid)}" stroke="{t["line"] if not t["dark"] else "#2A2D36"}" fill="none" mask="url(#floor)"/>')
+    floor_glow(svg, t, cx, horizon + 22, 150, 26)
 
-    for x, y in ((14, TOP + 12), (W - 14, TOP + 12), (14, BLOCK - 12), (W - 14, BLOCK - 12)):
-        svg.add(crosshair(x, y, t["faint"]))
+    proj = project_points(cloud_shape(1700), yaw=0.35, pitch=0.12, dist=9, scale=58, cx=cx, cy=112, y_mid=2.25)
+    bx0, by0, bx1, by1 = draw_points(svg, t, proj, size=1.0, twinkle=23)
+    r = rng(5)
+    drops = []  # rain from the cloud base to the floor
+    for _ in range(34):
+        dx = bx0 + 30 + r() * (bx1 - bx0 - 60)
+        dy = by1 - 12 + r() * 10
+        dur = 1.6 + r() * 1.6
+        drops.append(f'<path class="rain" d="M{f(dx)} {f(dy)} v5" style="animation-duration:{f(dur)}s;animation-delay:-{f(r() * dur)}s"/>')
+    fall = horizon + 10 - by1
+    svg.style(f".rain{{animation:rain 2s linear infinite;opacity:0}}"
+              f"@keyframes rain{{0%{{transform:translateY(0);opacity:0}}15%{{opacity:.8}}100%{{transform:translateY({f(fall)}px);opacity:0}}}}")
+    svg.add(f'<g stroke="{t["dot"]}" stroke-width="1" stroke-linecap="round">{"".join(drops)}</g>')
+    dust = []
+    for _ in range(70):
+        dx, dy = 470 + r() * 370, 20 + r() * (horizon - 20)
+        dust.append(f"M{f(dx)} {f(dy)}h0")
+    svg.add(f'<path d="{"".join(dust)}" stroke="{t["dot"]}" stroke-width="1.3" stroke-opacity="{0.35 if t["dark"] else 0.25}" stroke-linecap="round"/>')
+    top = min(proj, key=lambda p: p[1] - 0.3 * p[0])
+    leader(svg, t, top[0] + 6, top[1] + 4, "sdedu.cloud", +1, rise=22, run=28)
 
-    # identity, left
-    x0 = 36
-    k1, k2 = c["kicker"]
-    end = svg.text(x0, 72, k1, MONOB, 10.5, t["accent"], ls=1.2) + x0
-    svg.text(end + 4, 72, f"// {k2}", MONO, 10.5, t["muted"], ls=1.2)
-    name_w = svg.text(x0 - 2, 128, c["name"], SERIF, 54, t["ink"])
-    assert name_w < 490, name_w
-    svg.add(f'<line x1="{x0}" y1="142" x2="{f(x0 + name_w - 4)}" y2="142" stroke="{t["accent"]}" stroke-width="2"/>')
-    svg.text(x0, 168, c["pitch"], MONO, 13, t["sub"])
-    svg.text(x0, 189, c["stackline"], MONO, 11.5, t["muted"])
-    # whoami callout
-    parts = [("$ ", MONOB, t["accent"]), ("whoami", MONOB, t["ink"]), ("  # ", MONO, t["muted"]), (c["whoami"], MONO, t["sub"])]
-    tw = sum(face.width(s, 11.5) for s, face, _ in parts)
-    bw = tw + 30
-    svg.add(f'<polygon points="{chamfer(x0, 204, bw, 26)}" fill="{t["surface"]}" stroke="{t["accent"]}"/>')
-    endx = svg.run(x0 + 12, 221, parts, 11.5)
-    svg.add(f'<rect class="caret" x="{f(endx + 3)}" y="211" width="7" height="13" fill="{t["accent"]}"/>')
-    svg.css.append(".caret{animation:blink 1.1s steps(1) infinite}@keyframes blink{50%{opacity:0}}")
-    assert x0 + bw < 540, bw
-
-    # golden signals panel, right
-    px, py, pw, ph = 560, 50, 258, 178
-    frame(svg, px, py, pw, ph, t["surface"], t["line"], rx=4)
-    svg.text(px + 14, py + 21, "GOLDEN SIGNALS", MONOB, 9.5, t["sub"], ls=1.1)
-    svg.text(px + pw - 14, py + 21, "SRE BOOK · CH.6", MONO, 9.5, t["muted"], anchor="end", ls=0.6)
-    svg.add(f'<line x1="{px + 1}" y1="{py + 31}" x2="{px + pw - 1}" y2="{py + 31}" stroke="{t["line"]}"/>')
-    gx0, gx1 = px + 92, px + pw - 14
-    rows = [("LATENCY", "latency"), ("TRAFFIC", "traffic"), ("ERRORS", "errors"), ("SATURATION", "saturation")]
-    rh = (ph - 31) / len(rows)
-    n = 44
-    for i, (lab, kind) in enumerate(rows):
-        top = py + 31 + i * rh
-        cy = top + rh / 2
-        if i:
-            svg.add(f'<line x1="{px + 1}" y1="{f(top)}" x2="{px + pw - 1}" y2="{f(top)}" stroke="{t["grid"]}"/>')
-        svg.text(px + 14, cy + 3.5, lab, MONO, 9.5, t["muted"], ls=0.8)
-        vals = sparkline(7 + i, n, kind)
-        y_lo, y_hi = top + rh - 9, top + 9
-        pts = [(gx0 + (gx1 - gx0) * j / (n - 1), y_lo - (y_lo - y_hi) * v) for j, v in enumerate(vals)]
-        d = "M" + " L".join(f"{f(a)} {f(b)}" for a, b in pts)
-        color = {"latency": t["accent"], "traffic": t["accent"], "errors": t["warn"], "saturation": t["ok"]}[kind]
-        if kind == "traffic":
-            svg.add(f'<path d="{d} L{f(gx1)} {f(y_lo)} L{f(gx0)} {f(y_lo)} Z" fill="{color}" opacity="0.12"/>')
-        if kind == "latency":
-            slo_y = y_lo - (y_lo - y_hi) * 0.78
-            svg.add(f'<line x1="{f(gx0)}" y1="{f(slo_y)}" x2="{f(gx1)}" y2="{f(slo_y)}" stroke="{t["warn"]}" '
-                    f'stroke-dasharray="3 3" opacity="0.9"/>')
-            svg.text(gx0 - 6, slo_y + 3, "SLO", MONOB, 7.5, t["warn"], anchor="end")
-        svg.add(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.4" stroke-linejoin="round"/>')
-    scan_w = gx1 - gx0
-    svg.add(f'<line class="scan" x1="{f(gx0)}" y1="{py + 34}" x2="{f(gx0)}" y2="{py + ph - 3}" '
-            f'stroke="{t["ink"]}" stroke-width="1" opacity="0.35"/>')
-    svg.css.append(f".scan{{animation:scan 11s linear infinite}}"
-                   f"@keyframes scan{{from{{transform:translateX(0)}}to{{transform:translateX({f(scan_w)}px)}}}}")
-
-    # title block
-    svg.add(f'<line x1="1" y1="{BLOCK}" x2="{W - 1}" y2="{BLOCK}" stroke="{t["line"]}"/>')
-    svg.add(f'<rect x="1" y="{BLOCK + .5}" width="{W - 2}" height="{H - BLOCK - 2}" rx="5" fill="{t["surface"]}"/>')
-    cw = W / len(c["facts"])
-    for i, (lab, val, det) in enumerate(c["facts"]):
-        cx = i * cw
-        if i:
-            svg.add(f'<line x1="{f(cx)}" y1="{BLOCK}" x2="{f(cx)}" y2="{H - 1}" stroke="{t["line"]}"/>')
-        svg.text(cx + 20, BLOCK + 19, lab, MONOB, 9, t["muted"], ls=1.2)
-        vw = svg.text(cx + 20, BLOCK + 43, val, SERIF, 19, t["ink"])
-        dw = svg.text(cx + 20, BLOCK + 60, det, MONO, 10.5, t["muted"])
-        assert max(vw, dw) < cw - 30, (val, vw, dw)
+    # text, left
+    svg.text(x0, 78, "~", MONO, 12, t["accent"])
+    svg.text(x0 + MONO.width("~ ", 12), 78, "$ whoami", MONO, 12, t["muted"])
+    nw = svg.text(x0 - 3, 136, c["name"], DISPLAY, 58, t["fg"], ls=-1.2)
+    assert x0 + nw < bx0 - 12 and by0 > 8, (nw, bx0, by0)
+    svg.text(x0, 170, c["role"], MONO, 13, t["muted"])
+    svg.text(x0, 191, c["certline"], MONO, 11, t["faint"])
+    for li, line in enumerate(pitch):
+        for word, face, color, x in line:
+            svg.text(x0 + x, py0 + li * 27, word, face, 19, color)
     return svg
 
 
-# --------------------------------------------------------------------------- buttons and section strips
+# --------------------------------------------------------------------------- buttons and section headers
 
 
-def button(t: dict, idx: int, lab: str, url: str) -> Svg:
-    num = f"[{idx:02d}]"
-    size = 12
-    tw = MONOB.width(num, size) + 8 + MONO.width(lab, size)
-    w = math.ceil(tw + 24 + 16)
-    svg = Svg(w, 32, t, f"{num} {lab}")
-    svg.add(f'<polygon points="{chamfer(0.5, 0.5, w - 1, 31, 8)}" fill="{t["surface"]}" stroke="{t["line"]}"/>')
-    svg.add(f'<rect x="0.5" y="0.5" width="3" height="31" fill="{t["accent"]}"/>')
-    x = svg.run(13, 20.5, [(num, MONOB, t["accent"])], size) + 8
-    x = svg.run(x, 20.5, [(lab, MONO, t["ink"])], size)
-    svg.add(arrow_ne(x + 8, 12.5, t["muted"], s=6.5, sw=1.3))
+def button(t: dict, lab: str, kind: str, primary: bool) -> Svg:
+    size, h = 13, 34
+    tw = MONOM.width(lab, size)
+    w = math.ceil(14 + tw + 8 + 7 + 14)
+    svg = Svg(w, h, lab)
+    if primary:
+        svg.add(f'<rect width="{w}" height="{h}" rx="6" fill="{t["fg"]}"/>')
+        ink = t["bg"]
+    else:
+        svg.add(f'<rect x=".5" y=".5" width="{w - 1}" height="{h - 1}" rx="5.5" fill="none" stroke="{t["btn_line"]}"/>')
+        ink = t["fg"]
+    svg.text(14, 21.5, lab, MONOM, size, ink)
+    svg.add(arrow(kind, 14 + tw + 8, 17, ink, s=6.5, sw=1.4))
     return svg
 
 
 def section(t: dict, key: str) -> Svg:
-    num, title, note = CONTENT["sections"][key]
-    svg = Svg(W, 50, t, f"{num} {title}")
-    svg.add(f'<rect x="0" y="20" width="8" height="8" fill="{t["accent"]}"/>')
-    svg.text(16, 29, num, MONOB, 11, t["accent"])
-    tw = svg.text(42, 32, title, SERIF, 23, t["ink"])
-    nw = svg.text(W, 29, note, MONO, 10, t["muted"], anchor="end", ls=1)
-    svg.add(f'<line x1="{f(42 + tw + 16)}" y1="25.5" x2="{f(W - nw - 16)}" y2="25.5" stroke="{t["faint"]}" '
-            f'stroke-dasharray="2 5"/>')
+    title, note = CONTENT["sections"][key]
+    svg = Svg(W, 64, title + (f". {note}" if note else ""))
+    svg.text(0, 44, title, DISPLAY, 30, t["fg"], ls=-0.5)
+    if note:
+        svg.text(W, 44, note, MONO, 11, t["muted"], anchor="end")
+    hline(svg, 0, W, 59, t["line"])
     return svg
 
 
 # --------------------------------------------------------------------------- certifications
 
 
-def cert(t: dict, code: str, issuer: str, name: str, issued: str, i: int, n: int) -> Svg:
-    cw, dx, w = slot(i, n)
-    h = 160
-    svg = Svg(w, h, t, f"{code}: {name}, {issuer}, issued {issued.title()}")
+def cert(t: dict, i: int, n: int) -> Svg:
+    _, code, name, issuer, issued, icon, _ = CONTENT["certs"][i]
+    cw, dx, w = slot(i % 2, 2, 28)
+    h = 78
+    svg = Svg(w, h, f"{name}, {issuer}, {issued}. Verify on Credly.")
     svg.canvas = (cw, dx)
-    frame(svg, 0, 0, w, h, t["surface"], t["line"], rx=4)
-    svg.add(f'<rect x="0.5" y="0.5" width="{w - 1}" height="3" rx="1.5" fill="{t["accent"]}"/>')
-    svg.text(14, 25, issuer.upper(), MONOB, 8.5, t["muted"], ls=1)
-    size = 40 if SERIF.width(code, 40) < 118 else 118 / SERIF.width(code, 1)
-    svg.text(13, 74, code, SERIF, size, t["ink"])
-    # seal
-    cx, cy = w - 34, 56
-    svg.add(f'<circle cx="{cx}" cy="{cy}" r="19" fill="none" stroke="{t["ok"]}" stroke-dasharray="2.2 2.6" opacity="0.9"/>',
-            f'<circle cx="{cx}" cy="{cy}" r="13" fill="none" stroke="{t["ok"]}" opacity="0.45"/>',
-            f'<path d="M{cx - 6} {cy} L{cx - 1.5} {cy + 4.5} L{cx + 6.5} {cy - 4.5}" fill="none" stroke="{t["ok"]}" '
-            f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>')
-    lines = wrap(name, MONO, 10.5, w - 28)
-    assert len(lines) <= 3, lines
-    for i, line in enumerate(lines):
-        svg.text(14, 98 + i * 14, line, MONO, 10.5, t["sub"])
-    svg.add(f'<line x1="1" y1="{h - 30}" x2="{w - 1}" y2="{h - 30}" stroke="{t["line"]}" stroke-dasharray="2 3"/>')
-    svg.text(14, h - 11, f"ISSUED {issued}", MONO, 9, t["muted"], ls=0.8)
-    rw = svg.text(w - 26, h - 11, "WRITE-UP", MONOB, 9, t["accent"], anchor="end", ls=0.8)
-    svg.add(arrow_ne(w - 21, h - 19, t["accent"], s=6, sw=1.3))
+    hline(svg, 0, w, h - 1, t["line"])
+    ic = ICONS[icon]
+    vb = [float(v) for v in ic["viewBox"].split()]
+    iw = 26 if icon != "aws" else 30
+    ih = iw * vb[3] / vb[2]
+    ix, iy = 6 + (30 - iw) / 2, h / 2 - ih / 2
+    inner = "".join(f'<path d="{d}"/>' for d in ic["paths"])
+    if icon == "kubernetes":
+        inner = '<circle cx="12" cy="12" r="8" fill="#fff"/>' + inner
+    svg.add(f'<svg x="{f(ix)}" y="{f(iy)}" width="{f(iw)}" height="{f(ih)}" viewBox="{ic["viewBox"]}" '
+            f'fill="{ICONS["_colors"][icon]}" opacity="0.92">{inner}</svg>')
+    nw = svg.text(54, 35, name, ROUNDM, 15.5, t["fg"])
+    svg.text(54, 56, f"{issuer} · {issued}", ROUND, 13, t["muted"])
+    cwid = svg.text(w - 4, 41, code, MONO, 11.5, t["muted"], anchor="end", ls=0.3)
+    assert 54 + nw < w - 4 - cwid - 14, (name, nw)
     return svg
 
 
-# --------------------------------------------------------------------------- stack
+# --------------------------------------------------------------------------- impact (experience as numbers)
 
 
-def stack(t: dict) -> Svg:
-    x_chip, x_end, chip_h, size, pad, gap = 214, W - 20, 24, 11.5, 10, 6
-    rows = []
-    for lab, items in CONTENT["stack"]:
-        lines, cur, x = [], [], x_chip
-        for item in items:
-            main = item.startswith("*")
-            text = item.lstrip("*")
-            cw = MONO.width(text, size) + 2 * pad
-            if cur and x + cw > x_end:
-                lines.append(cur)
-                cur, x = [], x_chip
-            cur.append((text, main, x, cw))
-            x += cw + gap
-        lines.append(cur)
-        rows.append((lab, lines))
-    row_pad, line_h = 12, chip_h + 6
-    h = 16 + sum(2 * row_pad + len(lines) * line_h - 6 for _, lines in rows) + 4
-    label = "Stack. " + " ".join(f"{lab}: {', '.join(i.lstrip('*') for i in items)}." for lab, items in CONTENT["stack"])
-    svg = Svg(W, h, t, label)
-    frame(svg, 0, 0, W, h, t["surface"], t["line"], rx=4)
-    y = 10
-    for r, (lab, lines) in enumerate(rows):
-        block = 2 * row_pad + len(lines) * line_h - 6
-        if r:
-            svg.add(f'<line x1="20" y1="{f(y)}" x2="{W - 20}" y2="{f(y)}" stroke="{t["grid"]}"/>')
-        top = y + row_pad
-        svg.add(f'<rect x="20" y="{f(top + 5)}" width="3" height="14" fill="{t["accent"]}"/>')
-        svg.text(32, top + 16, lab.upper(), MONOB, 10, t["ink"], ls=0.9)
-        for li, line in enumerate(lines):
-            cy = top + li * line_h
-            for text, main, x, cw in line:
-                stroke = t["accent"] if main else t["line"]
-                fill = t["accent"] if main else t["sub"]
-                svg.add(f'<rect x="{f(x + .5)}" y="{f(cy + .5)}" width="{f(cw - 1)}" height="{chip_h - 1}" rx="3" '
-                        f'fill="{t["chip"]}" stroke="{stroke}"/>')
-                svg.text(x + pad, cy + 16.5, text, MONOB if main else MONO, size, fill)
-        y += block
-    return svg
-
-
-# --------------------------------------------------------------------------- project cards
-
-
-def schematic_vllm(svg: Svg, t: dict, x, y, w, h) -> None:
-    a, m = t["accent"], t["muted"]
-    svg.add(f'<rect x="{x + 8}" y="{y + 26}" width="{w - 16}" height="{h - 34}" rx="4" fill="none" stroke="{t["faint"]}" stroke-dasharray="3 3"/>')
-    svg.text(x + 14, y + 39, "EKS", MONOB, 8, m, ls=0.8)
-    # ingress arrow
-    svg.add(f'<path d="M{x + w / 2} {y + 6} V{y + 22}" stroke="{a}" stroke-width="1.3"/>'
-            f'<path d="M{x + w / 2 - 3.5} {y + 18} L{x + w / 2} {y + 22.5} L{x + w / 2 + 3.5} {y + 18}" fill="none" stroke="{a}" stroke-width="1.3"/>')
-    nw = (w - 16 - 18) / 2
-    for i in range(2):
-        nx = x + 14 + i * (nw + 6)
-        ny = y + 46
-        svg.add(f'<rect x="{f(nx)}" y="{ny}" width="{f(nw)}" height="{h - 62}" rx="2" fill="{t["chip"]}" stroke="{t["line"]}"/>')
-        svg.text(nx + nw / 2, ny + 11, "GPU", MONOB, 7.5, m, anchor="middle", ls=0.6)
-        for j in range(2):
-            px = nx + 6 + j * ((nw - 12 - 6) / 2 + 6)
-            pw = (nw - 12 - 6) / 2
-            cls = ' class="pod"' if (i, j) == (1, 0) else ""
-            svg.add(f'<rect{cls} x="{f(px)}" y="{ny + 16}" width="{f(pw)}" height="{f(pw)}" rx="1.5" fill="{a}" opacity="0.85"/>')
-    svg.css.append(".pod{animation:pod 3s ease-in-out infinite}@keyframes pod{50%{opacity:.25}}")
-
-
-def schematic_fissure(svg: Svg, t: dict, x, y, w, h) -> None:
-    a, m, ln = t["accent"], t["muted"], t["line"]
-    cx = x + w / 2
-    # ALB
-    svg.add(f'<rect x="{f(cx - 26)}" y="{y + 4}" width="52" height="16" rx="2" fill="{t["chip"]}" stroke="{a}"/>')
-    svg.text(cx, y + 15.5, "ALB", MONOB, 8, a, anchor="middle", ls=0.6)
-    # tasks
-    for i, dx in enumerate((-22, 22)):
-        tx = cx + dx
-        svg.add(f'<path d="M{f(cx)} {y + 20} V{y + 28} H{f(tx)} V{y + 36}" fill="none" stroke="{m}"/>')
-        svg.add(f'<rect x="{f(tx - 17)}" y="{y + 36}" width="34" height="18" rx="2" fill="{t["chip"]}" stroke="{ln}"/>')
-        svg.text(tx, y + 48, "task", MONO, 8, m, anchor="middle")
-        svg.add(f'<path d="M{f(tx)} {y + 54} V{y + 62} H{f(cx)}" fill="none" stroke="{m}"/>')
-    svg.add(f'<path d="M{f(cx)} {y + 62} V{y + 68}" stroke="{m}"/>')
-    # RDS primary + standby
-    for i, (dx, op) in enumerate(((-15, 1), (15, 0.45))):
-        dbx = cx + dx
-        top = y + 70
-        dash = '' if i == 0 else ' stroke-dasharray="2 2"'
-        svg.add(f'<path d="M{f(dbx - 11)} {top + 3} V{top + 17} A11 3 0 0 0 {f(dbx + 11)} {top + 17} V{top + 3}" '
-                f'fill="{t["chip"]}" stroke="{a}" opacity="{op}"{dash}/>'
-                f'<ellipse cx="{f(dbx)}" cy="{top + 3}" rx="11" ry="3" fill="{t["chip"]}" stroke="{a}" opacity="{op}"{dash}/>')
-    svg.text(cx, y + h - 3, "MULTI-AZ", MONOB, 7, m, anchor="middle", ls=0.8)
-
-
-def project(t: dict, p: dict, i: int, n: int) -> Svg:
-    cw, dx, w = slot(i, n)
-    h = 236
-    svg = Svg(w, h, t, f"{p['title']}. {p['summary']}" + (f" {p['highlight'][0]} to {p['highlight'][1]}." if p["highlight"] else ""))
-    svg.canvas = (cw, dx)
-    frame(svg, 0, 0, w, h, t["surface"], t["line"], rx=4)
-    # tag + status
-    tw = MONOB.width(p["tag"], 9.5, 0.8) + 22
-    svg.add(f'<polygon points="{chamfer(14, 14, tw, 20, 6)}" fill="{t["accent"]}"/>')
-    svg.text(25, 28, p["tag"], MONOB, 9.5, t["accentFg"], ls=0.8)
-    status, tone = p["status"]
-    sw = svg.text(w - 16, 28, status, MONOB, 9, t[tone], anchor="end", ls=0.9)
-    status_dot(svg, w - 16 - sw - 9, 25, t[tone], r=3) if tone == "warn" else \
-        svg.add(f'<circle cx="{f(w - 16 - sw - 9)}" cy="25" r="3" fill="{t[tone]}"/>')
-    # title + summary
-    svg.text(15, 67, p["title"], SERIF, 23, t["ink"])
-    text_w = 268
-    lines = wrap(p["summary"], MONO, 11, text_w)
-    assert len(lines) <= 5, lines
-    for i, line in enumerate(lines):
-        svg.text(16, 92 + i * 16, line, MONO, 11, t["sub"])
-    # schematic box (right of the text column)
-    sx, sy, sw_, sh = w - 117, 48, 103, 104
-    assert 16 + text_w < sx - 8
-    svg.add(f'<rect x="{sx + .5}" y="{sy + .5}" width="{sw_ - 1}" height="{sh - 1}" rx="3" fill="{t["bg"]}" stroke="{t["line"]}"/>')
-    {"vllm": schematic_vllm, "fissure": schematic_fissure}[p["id"]](svg, t, sx, sy, sw_, sh)
-    svg.text(sx + sw_ / 2, sy + sh + 14, f"FIG. {p['tag'][-1]}", MONO, 8, t["muted"], anchor="middle", ls=1)
-    # highlight
-    hy = 92 + len(lines) * 16 + 14
-    if p["highlight"]:
-        old, new = p["highlight"]
-        hy = max(hy, 186)
-        x = svg.run(16, hy, [(old, MONO, t["muted"])], 11.5)
-        svg.add(f'<line x1="16" y1="{hy - 4}" x2="{f(x)}" y2="{hy - 4}" stroke="{t["muted"]}"/>')
-        svg.add(arrow_right(x + 8, hy - 4, 16, t["ok"]))
-        svg.run(x + 32, hy, [(new, MONOB, t["ok"])], 11.5)
-    # footer
-    fy = h - 34
-    svg.add(f'<line x1="1" y1="{fy}" x2="{w - 1}" y2="{fy}" stroke="{t["line"]}" stroke-dasharray="2 3"/>')
-    x = svg.run(16, h - 13, [("BOM ", MONOB, t["muted"]), (p["bom"], MONO, t["muted"])], 10)
-    cw = svg.text(w - 28, h - 13, p["cta"].upper(), MONOB, 9.5, t["accent"], anchor="end", ls=0.8)
-    svg.add(arrow_ne(w - 22, h - 21, t["accent"], s=6, sw=1.3))
-    assert x < w - 28 - cw - 12, p["bom"]
-    return svg
-
-
-# --------------------------------------------------------------------------- experience
-
-
-def metric_value(svg: Svg, x, y, value: str, t: dict, size=18) -> float:
-    """Draw a metric value; "a -> b" gets a drawn arrow instead of a glyph."""
+def metric_value(svg: Svg, x, y, value: str, t: dict, size=30) -> float:
     if " -> " in value:
         left, right = value.split(" -> ")
-        x1 = x + svg.text(x, y, left, SERIF, size, t["muted"])
-        svg.add(arrow_right(x1 + 6, y - size * 0.3, 13, t["ok"]))
-        return x1 + 26 + svg.text(x1 + 26, y, right, SERIF, size, t["ink"]) - x
-    return svg.text(x, y, value, SERIF, size, t["ink"])
+        x1 = x + svg.text(x, y, left, DISPLAY, size, t["faint"], ls=-0.4)
+        svg.add(arrow("right", x1 + 6, y - size * 0.32, t["faint"], s=8, sw=1.6))
+        return x1 + 26 + svg.text(x1 + 26, y, right, DISPLAY, size, t["fg"], ls=-0.4) - x
+    return svg.text(x, y, value, DISPLAY, size, t["fg"], ls=-0.4)
 
 
-def experience(t: dict) -> Svg:
+def impact(t: dict) -> Svg:
     entries = CONTENT["experience"]
-    x_date, x_body, size, lh = 58, 236, 11, 16.5
-    body_w = W - 22 - x_body
-    laid = []
-    y = 40
+    x_body, gap = 200, 22
+    ncol = max(len(e["metrics"]) for e in entries)
+    colw = (W - x_body - (ncol - 1) * gap) / ncol
+    lab_size, lab_lh = 12.5, 17
+    laid, y = [], 0
     for e in entries:
-        base = y + 34
-        mtop = base + 30
-        btop = mtop + 46 + 26
-        bullets = [wrap(b, MONO, size, body_w - 16) for b in e["bullets"]]
-        yy = btop
-        for lines in bullets:
-            yy += len(lines) * lh + 6
-        laid.append((e, base, mtop, btop, bullets))
-        y = yy + 14
-    h = y + 4
-    label = "Experience. " + " ".join(
-        f"{e['role']} ({e['note']}) at {e['org']}, {e['dates']}. " + " ".join(e["bullets"]) for e in entries)
-    svg = Svg(W, h, t, label)
-    frame(svg, 0, 0, W, h, t["surface"], t["line"], rx=4)
-    svg.text(20, 25, "$ kubectl rollout history deployment/stephane", MONO, 10.5, t["muted"])
-    svg.text(W - 20, 25, f"{len(entries)} REVISIONS", MONOB, 9, t["muted"], anchor="end", ls=1)
-    svg.add(f'<line x1="1" y1="40" x2="{W - 1}" y2="40" stroke="{t["line"]}"/>')
-    dots = [base - 5 for _, base, *_ in laid]
-    svg.add(f'<line x1="34" y1="{f(dots[0])}" x2="34" y2="{f(dots[-1])}" stroke="{t["line"]}" stroke-width="1.5"/>')
-    for i, (e, base, mtop, btop, bullets) in enumerate(laid):
-        if i:
-            svg.add(f'<line x1="{x_date}" y1="{f(base - 34)}" x2="{W - 20}" y2="{f(base - 34)}" stroke="{t["grid"]}"/>')
+        labels = [wrap(lab, ROUND, lab_size, colw - 6) for _, lab in e["metrics"]]
+        assert max(len(lb) for lb in labels) <= 3, labels
+        mtop = y + 84
+        bottom = mtop + 52 + (max(len(lb) for lb in labels) - 1) * lab_lh + 30
+        laid.append((e, y, mtop, labels))
+        y = bottom
+    h = y + 1
+    label = " ".join(f"{e['role']}, {e['org']}, {e['dates']}: "
+                     + "; ".join(f"{v.replace(' -> ', ' to ')} {lab}" for v, lab in e["metrics"]) + "." for e in entries)
+    svg = Svg(W, h, label)
+    for e, y0, mtop, labels in laid:
+        if y0:
+            hline(svg, 0, W, y0, t["line"])
+        svg.text(0, y0 + 40, e["dates"], MONO, 11.5, t["muted"])
         if e["current"]:
-            status_dot(svg, 34, base - 5, t["ok"], r=4.5)
-        else:
-            svg.add(f'<circle cx="34" cy="{f(base - 5)}" r="4.5" fill="{t["surface"]}" stroke="{t["muted"]}" stroke-width="1.5"/>')
-        svg.text(x_date, base - 1, e["dates"], MONO, 11.5, t["ink"])
-        svg.text(x_date, base + 17, e["rev"], MONOB, 8.5, t["ok"] if e["current"] else t["muted"], ls=1)
-        rw = svg.text(x_body, base, e["role"], SERIF, 20, t["ink"])
-        ow = svg.text(x_body + rw + 10, base - 1, f"@ {e['org']}", MONOB, 11.5, t["accent"])
-        assert x_body + rw + 10 + ow < W - 20, e["role"]
-        svg.text(x_body, base + 18, e["note"], MONO, 10.5, t["muted"])
-        # metric tiles
-        n = len(e["metrics"])
-        tw = (body_w - (n - 1) * 8) / n
-        for j, (val, lab) in enumerate(e["metrics"]):
-            tx = x_body + j * (tw + 8)
-            svg.add(f'<rect x="{f(tx + .5)}" y="{f(mtop + .5)}" width="{f(tw - 1)}" height="45" rx="3" '
-                    f'fill="{t["chip"]}" stroke="{t["line"]}"/>')
-            svg.add(f'<rect x="{f(tx + .5)}" y="{f(mtop + .5)}" width="2.5" height="45" fill="{t["ok"] if e["current"] else t["accent"]}"/>')
-            vw = metric_value(svg, tx + 12, mtop + 22, val, t)
-            lw = svg.text(tx + 12, mtop + 37, lab, MONO, 9, t["muted"])
-            assert max(vw, lw) < tw - 18, (val, lab, vw, lw, tw)
-        # bullets
-        yy = btop
-        for lines in bullets:
-            svg.add(f'<rect x="{x_body + 1}" y="{f(yy - 6.5)}" width="5" height="5" fill="{t["faint"]}"/>')
+            status_dot(svg, 4, y0 + 58, t["ok"], r=3, pulse=True)
+            svg.text(14, y0 + 62, "current", MONO, 11, t["ok"])
+        svg.text(x_body, y0 + 42, e["role"], DISPLAY, 24, t["fg"], ls=-0.4)
+        svg.text(x_body, y0 + 64, e["org"], ROUND, 14, t["muted"])
+        for j, ((val, _), lines) in enumerate(zip(e["metrics"], labels)):
+            mx = x_body + j * (colw + gap)
+            vw = metric_value(svg, mx, mtop + 30, val, t)
+            assert vw < colw, (val, vw)
             for li, line in enumerate(lines):
-                svg.text(x_body + 16, yy + li * lh, line, MONO, size, t["sub"])
-            yy += len(lines) * lh + 6
+                svg.text(mx, mtop + 52 + li * lab_lh, line, ROUND, lab_size, t["muted"])
+    hline(svg, 0, W, h - 1, t["line"])
     return svg
 
 
-def certs_next(t: dict) -> Svg:
-    items = CONTENT["certs_next"]
-    h = 40
-    svg = Svg(W, h, t, "In progress: " + ", ".join(items))
-    svg.add(f'<rect x="0.5" y="0.5" width="{W - 1}" height="{h - 1}" rx="4" fill="{t["surface"]}" '
-            f'stroke="{t["line"]}" stroke-dasharray="4 3"/>')
-    svg.add(f'<circle class="spin" cx="22" cy="20" r="6" fill="none" stroke="{t["warn"]}" stroke-width="1.8" '
-            f'stroke-dasharray="22 16" stroke-linecap="round"/>')
-    svg.css.append(".spin{transform-box:fill-box;transform-origin:center;animation:spin 1.6s linear infinite}"
-                   "@keyframes spin{to{transform:rotate(360deg)}}")
-    x = 38 + svg.text(38, 24, "IN PROGRESS", MONOB, 9.5, t["warn"], ls=1) + 18
-    for k, item in enumerate(items):
+# --------------------------------------------------------------------------- projects
+
+
+def project(t: dict, i: int) -> Svg:
+    p = CONTENT["projects"][i]
+    n = len(CONTENT["projects"])
+    text_w, sculpt_right = 440, i % 2 == 0
+    x0 = 0 if sculpt_right else W - text_w
+    summary = wrap(p["summary"], READ, 16.5, text_w)
+    facts = [wrap(fact, ROUNDM, 14.5, text_w - 26) for fact in p["facts"]]
+    y_sum = 104
+    y_rule = y_sum + (len(summary) - 1) * 24 + 22
+    y = y_rule + 32
+    fact_pos = []
+    for lines in facts:
+        fact_pos.append(y)
+        y += len(lines) * 21 + 6
+    y_link = y + 22
+    h = y_link + 18
+    label = (f"{i + 1:02d} / {n:02d}, {p['status'][0]}, {p['scope']}, {p['year']}. {p['title']}. {p['summary']} "
+             + " ".join(f"{fc}." for fc in p["facts"]) + " Read the case study.")
+    svg = Svg(W, h, label)
+
+    # sculpture on the other side
+    scx = W - (W - text_w) / 2 + 10 if sculpt_right else (W - text_w) / 2 - 10
+    shape = {"gpu": gpu_shape, "fissure": fissure_shape}[p["shape"]]
+    if p["shape"] == "gpu":
+        proj = project_points(shape(1600), yaw=-0.55, pitch=0.18, dist=8, scale=88, cx=scx, cy=h / 2 - 6, y_mid=1.72)
+    else:
+        proj = project_points(shape(1200), yaw=0.5, pitch=0.12, dist=8, scale=62, cx=scx, cy=h / 2 - 8, y_mid=1.55)
+    floor_glow(svg, t, scx, max(pp[1] for pp in proj) + 6, 150, 18, gid=f"fl{i}")
+    bx0, by0, bx1, by1 = draw_points(svg, t, proj, size=1.0, twinkle=31)
+    top = min(proj, key=lambda q: q[1])
+    direction = 1 if sculpt_right else -1
+    leader(svg, t, top[0], top[1] + 2, f"{i + 1:02d} · {p['title']}", direction, rise=24, run=40)
+
+    # text
+    x = x0
+    x += svg.text(x, 26, f"{i + 1:02d} / {n:02d}", MONO, 11.5, t["fg"]) + 16
+    status, tone = p["status"]
+    status_dot(svg, x + 3, 22, t[tone], r=3, pulse=tone == "wip")
+    x += 12
+    x += svg.text(x, 26, status, MONO, 11.5, t["muted"]) + 16
+    x += svg.text(x, 26, p["scope"], MONO, 11.5, t["muted"]) + 16
+    svg.text(x, 26, p["year"], MONO, 11.5, t["muted"])
+    svg.text(x0 - 2, 72, p["title"], DISPLAY, 36, t["fg"], ls=-0.8)
+    for li, line in enumerate(summary):
+        svg.text(x0, y_sum + li * 24, line, READ, 16.5, t["muted"])
+    hline(svg, x0, x0 + text_w, y_rule, t["line"])
+    for lines, fy in zip(facts, fact_pos):
+        svg.add(f'<path d="M{f(x0)} {f(fy - 5)} h12" stroke="{t["accent"]}"/>')
+        for li, line in enumerate(lines):
+            svg.text(x0 + 26, fy + li * 21, line, ROUNDM, 14.5, t["fg"])
+    lw = svg.text(x0, y_link, "read the case study", MONOM, 12.5, t["fg"])
+    svg.add(arrow("right", x0 + lw + 8, y_link - 4.5, t["fg"], s=7, sw=1.4))
+    assert (bx1 < W - 2 and bx0 > x0 + text_w + 10) if sculpt_right else (bx0 > 2 and bx1 < x0 - 10), (bx0, bx1)
+    return svg
+
+
+# --------------------------------------------------------------------------- toolbox and footer
+
+
+def toolbox(t: dict) -> Svg:
+    rows = CONTENT["toolbox"]
+    rh = 44
+    h = len(rows) * rh + 1
+    svg = Svg(W, h, "Toolbox. " + " ".join(f"{lab}: {', '.join(items)}." for lab, items in rows))
+    for k, (lab, items) in enumerate(rows):
+        y = k * rh
         if k:
-            x += svg.text(x, 24, "  ·  ", MONO, 11, t["faint"])
-        x += svg.text(x, 24, item, MONO, 11, t["sub"])
-    assert x < W - 16, x
+            hline(svg, 0, W, y, t["line"])
+        svg.text(0, y + 27, lab, MONO, 11.5, t["muted"])
+        x = 200
+        for j, item in enumerate(items):
+            if j:
+                x += svg.text(x, y + 27, " · ", MONO, 13, t["faint"])
+            x += svg.text(x, y + 27, item, MONO, 13, t["fg"])
+        assert x < W, (lab, x)
+    hline(svg, 0, W, h - 1, t["line"])
     return svg
 
 
-# --------------------------------------------------------------------------- build
+def footer(t: dict) -> Svg:
+    left, right = CONTENT["footer"]
+    h = 170
+    svg = Svg(W, h, f"Contact: sdedu.cloud. {left}.")
+    r = rng(9)
+    drops = []  # light rain, as in the site's contact block
+    for _ in range(40):
+        dx, dy = 470 + r() * 370, r() * 40
+        dur = 2.2 + r() * 1.8
+        drops.append(f'<path class="rain" d="M{f(dx)} {f(dy)} v5" style="animation-duration:{f(dur)}s;animation-delay:-{f(r() * dur)}s"/>')
+    svg.style(".rain{animation:rain 2s linear infinite;opacity:0}"
+              "@keyframes rain{0%{transform:translateY(0);opacity:0}15%{opacity:.7}100%{transform:translateY(96px);opacity:0}}")
+    svg.add(f'<g stroke="{t["dot"]}" stroke-width="1" stroke-linecap="round">{"".join(drops)}</g>')
+    svg.text(0, 46, "contact", MONO, 11.5, t["muted"])
+    svg.text(-3, 104, "sdedu.cloud", DISPLAY, 54, t["fg"], ls=-1.2)
+    hline(svg, 0, W, 128, t["line"])
+    svg.text(0, 156, left, MONO, 11.5, t["muted"])
+    svg.text(W, 156, right, MONO, 11.5, t["muted"], anchor="end")
+    return svg
+
+
+# --------------------------------------------------------------------------- README
 
 
 def pic(name: str, alt: str, size: str, url: str | None = None) -> str:
@@ -735,68 +869,64 @@ def pic(name: str, alt: str, size: str, url: str | None = None) -> str:
 
 def readme(light: dict[str, Svg]) -> str:
     c = CONTENT
-    alt = lambda name: light[f"{name}-light"].label  # noqa: E731
-    full, btn = 'width="100%"', 'height="32"'
+    alt = lambda name: light[name].label  # noqa: E731
+    full, btn = 'width="100%"', 'height="34"'
     sec = lambda key: f"<p>{pic(f'sec-{key}', alt(f'sec-{key}'), full)}</p>"  # noqa: E731
+    certs = [pic(f"cert-{cid}", alt(f"cert-{cid}"), 'width="50%"', url) for cid, *_, url in c["certs"]]
+    projects = [pic(f"project-{p['id']}", alt(f"project-{p['id']}"), full, p["url"]) for p in c["projects"]]
     out = [
         "<!-- Generated by scripts/build.py from its CONTENT block: edit it there, then rebuild. -->",
-        "<!-- Light and dark SVG skin in the style of GitSkins (https://github.com/Furina-he/gitskins). -->",
+        "<!-- Look: sdedu.cloud. Format: GitSkins (https://github.com/Furina-he/gitskins). -->",
         "",
         f"<p>{pic('hero', alt('hero'), full, 'https://sdedu.cloud')}</p>",
         "",
         "<p>",
-        *[f"  {pic(f'btn-{bid}', alt(f'btn-{bid}'), btn, url)}" for bid, _, url in c["links"]],
+        *[f"  {pic(f'btn-{bid}', alt(f'btn-{bid}'), btn, url)}" for bid, _, url, *_ in c["links"]],
         "</p>",
         "",
         sec("certs"),
         "",
-        "<p>",
-        "  " + "".join(pic(f"cert-{cid}", alt(f"cert-{cid}"), f'width="{100 // len(c["certs"])}%"', url)
-                            for cid, *_, url in c["certs"]),
-        "</p>",
-        f"<p>{pic('certs-next', alt('certs-next'), full)}</p>",
+        *[f"<p>{''.join(certs[k:k + 2])}</p>" for k in range(0, len(certs), 2)],
         "",
-        sec("experience"),
+        sec("impact"),
         "",
-        f"<p>{pic('experience', alt('experience'), full)}</p>",
+        f"<p>{pic('impact', alt('impact'), full)}</p>",
         "",
-        sec("work"),
+        sec("projects"),
         "",
-        "<p>",
-        "  " + "".join(pic(f"card-{p['id']}", alt(f"card-{p['id']}"), f'width="{100 // len(c["projects"])}%"', p["url"])
-                            for p in c["projects"]),
-        "</p>",
+        *[f"<p>{img}</p>" for img in projects],
         "",
-        sec("stack"),
+        sec("toolbox"),
         "",
-        f"<p>{pic('stack', alt('stack'), full)}</p>",
+        f"<p>{pic('toolbox', alt('toolbox'), full)}</p>",
+        "",
+        f"<p>{pic('footer', alt('footer'), full, 'https://sdedu.cloud')}</p>",
         "",
         "<details>",
         "<summary>Plain-text version</summary>",
         "",
         f"### {c['name']}",
         "",
-        "Site Reliability Engineer (apprentice) on the Platform team at Welcome to the Jungle, Paris. "
-        "Master's student in Cloud Engineering. I came to infra from the application side.",
+        f"{c['role']}. " + "".join(s for s, _ in c["pitch"]),
         "",
-        "**Certifications.** " + "; ".join(f"[{code}]({url}) {name}, {issued.title()}"
-                                           for _, code, _, name, issued, url in c["certs"])
-        + ". In progress: " + ", ".join(c["certs_next"]) + ".",
+        "**Certifications.** " + "; ".join(f"[{name}]({url}), {issued}" for _, _, name, _, issued, _, url in c["certs"])
+        + f". {c['certs_next'].capitalize()}.",
         "",
-        "**Experience**",
+        "**Impact**",
         "",
     ]
     for e in c["experience"]:
-        out.append(f"- {e['role']}, {e['org']} ({e['note']}), {e['dates']}")
-        out.extend(f"  - {b}" for b in e["bullets"])
-    out += ["", "**Featured work**", ""]
+        out.append(f"- {e['role']}, {e['org']}, {e['dates']}: "
+                   + "; ".join(f"{v.replace(' -> ', ' to ')} {lab}" for v, lab in e["metrics"]))
+    out += ["", "**Projects**", ""]
     for p in c["projects"]:
-        extra = f" {p['highlight'][0]} to {p['highlight'][1]}." if p["highlight"] else ""
-        out.append(f"- [{p['title']}]({p['url']}): {p['summary']}{extra}")
-    out += ["", "**Stack**", ""]
-    out += [f"- {lab}: {', '.join(i.lstrip('*') for i in items)}" for lab, items in c["stack"]]
-    out += ["", " · ".join(f"[{lab}]({url})" for _, lab, url in c["links"]), "", "</details>", ""]
+        out.append(f"- [{p['title']}]({p['url']}): {p['summary']} " + " ".join(f"{fc}." for fc in p["facts"]))
+    out += ["", "**Toolbox.** " + " ".join(f"{lab.capitalize()}: {', '.join(items)}." for lab, items in c["toolbox"]),
+            "", " · ".join(f"[{lab}]({url})" for _, lab, url, *_ in c["links"]), "", "</details>", ""]
     return "\n".join(out)
+
+
+# --------------------------------------------------------------------------- build
 
 
 def main() -> None:
@@ -804,26 +934,32 @@ def main() -> None:
     files: dict[str, Svg] = {}
     for mode, t in THEMES.items():
         files[f"hero-{mode}"] = hero(t)
-        for i, (bid, lab, url) in enumerate(CONTENT["links"], 1):
-            files[f"btn-{bid}-{mode}"] = button(t, i, lab, url)
+        for bid, lab, _, kind, primary in CONTENT["links"]:
+            files[f"btn-{bid}-{mode}"] = button(t, lab, kind, primary)
         for key in CONTENT["sections"]:
             files[f"sec-{key}-{mode}"] = section(t, key)
-        for i, (cid, code, issuer, name, issued, _) in enumerate(CONTENT["certs"]):
-            files[f"cert-{cid}-{mode}"] = cert(t, code, issuer, name, issued, i, len(CONTENT["certs"]))
-        files[f"certs-next-{mode}"] = certs_next(t)
-        files[f"stack-{mode}"] = stack(t)
+        for i, cdata in enumerate(CONTENT["certs"]):
+            files[f"cert-{cdata[0]}-{mode}"] = cert(t, i, len(CONTENT["certs"]))
+        files[f"impact-{mode}"] = impact(t)
         for i, p in enumerate(CONTENT["projects"]):
-            files[f"card-{p['id']}-{mode}"] = project(t, p, i, len(CONTENT["projects"]))
-        files[f"experience-{mode}"] = experience(t)
-    total = 0
+            files[f"project-{p['id']}-{mode}"] = project(t, i)
+        files[f"toolbox-{mode}"] = toolbox(t)
+        files[f"footer-{mode}"] = footer(t)
+    rendered = {}
     for name, svg in files.items():
         data = svg.render()
         ET.fromstring(data)  # must be well-formed XML
         assert "<script" not in data
+        rendered[name] = data
+    for old in OUT.glob("*.svg"):  # drop files from earlier layouts
+        if old.stem not in rendered:
+            old.unlink()
+    for name, data in rendered.items():
         (OUT / f"{name}.svg").write_text(data, encoding="utf-8")
-        total += len(data)
-    (ROOT / "README.md").write_text(readme({k: v for k, v in files.items() if k.endswith("-light")}), encoding="utf-8")
-    print(f"{len(files)} SVGs, {total / 1024:.0f} KiB in {OUT}; README.md written")
+    light = {k[: -len("-light")]: v for k, v in files.items() if k.endswith("-light")}
+    (ROOT / "README.md").write_text(readme(light), encoding="utf-8")
+    total = sum(len(d) for d in rendered.values())
+    print(f"{len(rendered)} SVGs, {total / 1024:.0f} KiB in {OUT}; README.md written")
 
 
 if __name__ == "__main__":
